@@ -163,6 +163,19 @@ export function ExerciseCatalogueScreen() {
                       10 active minutes
                     </Text>
                   </View>
+                  <View
+                    style={[
+                      styles.startHint,
+                      { borderTopColor: colors.border },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.startHintText, { color: colors.text }]}
+                    >
+                      View guide or start exercise
+                    </Text>
+                    <AppIcon name="chevron" color={colors.primary} size={12} />
+                  </View>
                 </Card>
               </Pressable>
             ))
@@ -217,4 +230,17 @@ const styles = StyleSheet.create({
     marginTop: 10,
   },
   calorieText: { fontFamily: fonts.body, fontSize: 11, fontWeight: '800' },
+  startHint: {
+    alignItems: 'center',
+    borderTopWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 14,
+    paddingTop: 12,
+  },
+  startHintText: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '800',
+  },
 });

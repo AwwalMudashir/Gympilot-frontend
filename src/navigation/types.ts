@@ -23,6 +23,7 @@ export type MainStackParamList = {
   Wellness: undefined;
   WorkoutDetail: { day?: import('../types/profile').DayOfWeek } | undefined;
   ExerciseDetail: { exercise: import('../types/workout').Exercise };
+  IndividualExercise: { exercise: import('../types/workout').Exercise };
   WorkoutCamera: {
     workoutSessionId: string;
     exerciseId: string;

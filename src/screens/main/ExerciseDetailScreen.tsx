@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from 'react-native';
 
 import { AppIcon } from '../../components/AppIcon';
 import { Card } from '../../components/Card';
+import { PrimaryButton } from '../../components/PrimaryButton';
 import { Screen } from '../../components/Screen';
 import { exerciseCategoryLabels } from '../../config/exerciseCategories';
 import { exerciseIcon } from '../../config/exercisePresentation';
@@ -16,7 +17,7 @@ import { fonts } from '../../theme/typography';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'ExerciseDetail'>;
 
-export function ExerciseDetailScreen({ route }: Props) {
+export function ExerciseDetailScreen({ navigation, route }: Props) {
   const { colors } = useTheme();
   const { exercise } = route.params;
   const categories = exerciseCategoryLabels(exercise);
@@ -133,10 +134,19 @@ export function ExerciseDetailScreen({ route }: Props) {
       >
         <AppIcon name="info" color={colors.primary} />
         <Text style={[styles.noticeText, { color: colors.muted }]}>
-          This page is an illustration only. It does not start, record or
-          complete a workout.
+          You can practise this movement even when it is not in your weekly
+          plan. Completed calories will count towards today and this week.
         </Text>
       </View>
+
+      <PrimaryButton
+        label={
+          exercise.cameraSupported
+            ? 'Start with GymBro Vision'
+            : 'Do this exercise'
+        }
+        onPress={() => navigation.navigate('IndividualExercise', { exercise })}
+      />
     </Screen>
   );
 }

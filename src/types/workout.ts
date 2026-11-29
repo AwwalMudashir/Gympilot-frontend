@@ -88,8 +88,8 @@ export type WorkoutProgressCheckpoint = {
 };
 export type WorkoutSession = {
   id: string;
-  workoutPlanId: string;
-  workoutDay: DayOfWeek;
+  workoutPlanId?: string;
+  workoutDay?: DayOfWeek;
   title: string;
   scheduledDate: string;
   startedAt?: string;

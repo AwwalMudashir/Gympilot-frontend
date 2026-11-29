@@ -142,7 +142,7 @@ export function WorkoutHistoryScreen() {
       ) : sessions.length === 0 ? (
         <StateView
           title="No sessions yet"
-          message="Complete or skip a planned workout and it will appear here."
+          message="Complete a planned workout or an exercise from the movement library and it will appear here."
           icon="history"
         />
       ) : (
@@ -178,7 +178,8 @@ export function WorkoutHistoryScreen() {
                     {session.title}
                   </Text>
                   <Text style={[styles.meta, { color: colors.muted }]}>
-                    {session.workoutDay} · {session.scheduledDate}
+                    {session.workoutDay ?? 'EXTRA EXERCISE'} ·{' '}
+                    {session.scheduledDate}
                   </Text>
                 </View>
                 <Text style={[styles.status, { color: statusColor }]}>
@@ -187,7 +188,9 @@ export function WorkoutHistoryScreen() {
               </View>
               {session.status === 'COMPLETED' ? (
                 <Text style={[styles.summary, { color: colors.muted }]}>
-                  {completedExercises} exercises completed
+                  {completedExercises}{' '}
+                  {completedExercises === 1 ? 'exercise' : 'exercises'}{' '}
+                  completed
                   {skippedExercises > 0 ? ` · ${skippedExercises} skipped` : ''}
                   {session.difficultyRating
                     ? ` · ${session.difficultyRating

@@ -15,6 +15,7 @@ import { DashboardScreen } from '../screens/main/DashboardScreen';
 import { CoachScreen } from '../screens/main/CoachScreen';
 import { ExerciseCatalogueScreen } from '../screens/main/ExerciseCatalogueScreen';
 import { ExerciseDetailScreen } from '../screens/main/ExerciseDetailScreen';
+import { IndividualExerciseScreen } from '../screens/main/IndividualExerciseScreen';
 import { ProfileScreen } from '../screens/main/ProfileScreen';
 import { WellnessScreen } from '../screens/main/WellnessScreen';
 import { WorkoutHistoryScreen } from '../screens/main/WorkoutHistoryScreen';
@@ -208,6 +209,11 @@ function SignedInNavigator() {
         component={ExerciseDetailScreen}
         name="ExerciseDetail"
         options={{ title: 'Exercise guide' }}
+      />
+      <MainStack.Screen
+        component={IndividualExerciseScreen}
+        name="IndividualExercise"
+        options={{ title: 'Quick exercise' }}
       />
       <MainStack.Screen
         component={WorkoutCameraScreen}

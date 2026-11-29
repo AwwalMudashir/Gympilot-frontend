@@ -69,6 +69,18 @@ export const workoutApi = {
       }),
     );
   },
+  async prepareIndividualSession(
+    exerciseId: string,
+    plannedSets: number,
+    targetRepetitions: number,
+  ) {
+    return dataOf(
+      await apiClient.post<ApiEnvelope<WorkoutSession>>(
+        '/workouts/sessions/individual',
+        { exerciseId, plannedSets, targetRepetitions },
+      ),
+    );
+  },
   async startSession(sessionId: string) {
     return dataOf(
       await apiClient.post<ApiEnvelope<WorkoutSession>>(
