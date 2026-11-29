@@ -5,6 +5,7 @@ import { faArrowsUpDown } from '@fortawesome/free-solid-svg-icons/faArrowsUpDown
 import { faBolt } from '@fortawesome/free-solid-svg-icons/faBolt';
 import { faBullseye } from '@fortawesome/free-solid-svg-icons/faBullseye';
 import { faCamera } from '@fortawesome/free-solid-svg-icons/faCamera';
+import { faCameraRotate } from '@fortawesome/free-solid-svg-icons/faCameraRotate';
 import { faChartLine } from '@fortawesome/free-solid-svg-icons/faChartLine';
 import { faCheck } from '@fortawesome/free-solid-svg-icons/faCheck';
 import { faCircleCheck } from '@fortawesome/free-solid-svg-icons/faCircleCheck';
@@ -43,6 +44,7 @@ const icons = {
   arrowLeft: faArrowLeft,
   bolt: faBolt,
   camera: faCamera,
+  cameraRotate: faCameraRotate,
   chart: faChartLine,
   check: faCheck,
   circleCheck: faCircleCheck,

@@ -1,6 +1,6 @@
 import type { WorkoutDay } from '../../types/workout';
 
-export const WARM_UP_SECONDS = 45;
+export const WARM_UP_SECONDS = 20;
 const REPETITION_SECONDS = 3;
 const EXERCISE_TRANSITION_SECONDS = 45;
 

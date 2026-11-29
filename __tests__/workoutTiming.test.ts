@@ -35,12 +35,12 @@ const workout: WorkoutDay = {
 
 describe('workout timing', () => {
   it('uses warm-up, movement and between-set rests for the minimum duration', () => {
-    expect(WARM_UP_SECONDS).toBe(45);
-    expect(workoutMinimumSeconds(workout)).toBe(255);
+    expect(WARM_UP_SECONDS).toBe(20);
+    expect(workoutMinimumSeconds(workout)).toBe(230);
   });
 
   it('formats workout timers consistently', () => {
     expect(formatTimer(0)).toBe('00:00');
-    expect(formatTimer(255)).toBe('04:15');
+    expect(formatTimer(230)).toBe('03:50');
   });
 });

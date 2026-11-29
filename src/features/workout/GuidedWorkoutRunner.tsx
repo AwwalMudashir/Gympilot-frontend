@@ -49,7 +49,7 @@ type Props = {
   onSkip: () => void;
 };
 
-const DEMONSTRATION_SECONDS = 10;
+const DEMONSTRATION_SECONDS = 6;
 const COUNTDOWN_SECONDS = 3;
 
 function secondsSince(value?: string) {
@@ -78,11 +78,15 @@ export function GuidedWorkoutRunner({
     Math.max(0, session.currentExerciseIndex ?? 0),
     workout.exercises.length - 1,
   );
-  const [phase, setPhase] = useState<WorkoutPhase>(
-    session.currentPhase ?? 'WARM_UP',
-  );
+  const initialPhase = session.currentPhase ?? 'WARM_UP';
+  const [phase, setPhase] = useState<WorkoutPhase>(initialPhase);
   const [phaseRemaining, setPhaseRemaining] = useState(
-    session.phaseRemainingSeconds ?? WARM_UP_SECONDS,
+    initialPhase === 'WARM_UP'
+      ? Math.min(
+          session.phaseRemainingSeconds ?? WARM_UP_SECONDS,
+          WARM_UP_SECONDS,
+        )
+      : session.phaseRemainingSeconds ?? WARM_UP_SECONDS,
   );
   const [elapsedSeconds, setElapsedSeconds] = useState(initialElapsed);
   const [exerciseIndex, setExerciseIndex] = useState(initialExerciseIndex);
@@ -97,6 +101,7 @@ export function GuidedWorkoutRunner({
   const [voiceAvailable, setVoiceAvailable] = useState(true);
   const [allowExit, setAllowExit] = useState(false);
   const [savingExit, setSavingExit] = useState(false);
+  const [cameraAttemptedKey, setCameraAttemptedKey] = useState<string>();
 
   const exercise = workout.exercises[exerciseIndex];
   const visionResultKey = `${session.id}:${exercise.exercise.id}:${setNumber}`;
@@ -104,6 +109,9 @@ export function GuidedWorkoutRunner({
     state => state.completedSets[visionResultKey],
   );
   const clearVisionSetResult = useVisionWorkoutStore(state => state.clear);
+  const animationOnly = useVisionWorkoutStore(
+    state => state.animationOnlySessions[session.id] ?? false,
+  );
   const visionExerciseCode =
     exercise.exercise.code === 'BODYWEIGHT_SQUAT' ||
     exercise.exercise.code === 'BICEP_CURL'
@@ -146,12 +154,21 @@ export function GuidedWorkoutRunner({
         return;
       }
 
-      if (phase === 'WARM_UP' || phase === 'DEMO') {
+      if (phase === 'WARM_UP') {
+        setPhase('DEMO');
+        setPhaseRemaining(DEMONSTRATION_SECONDS);
+      } else if (phase === 'DEMO' && isVisionExercise) {
+        setPhase('ACTIVE');
+        setPhaseRemaining(0);
+      } else if (phase === 'DEMO') {
         setPhase('COUNTDOWN');
         setPhaseRemaining(COUNTDOWN_SECONDS);
       } else if (phase === 'COUNTDOWN') {
         setPhase('ACTIVE');
         setPhaseRemaining(0);
+      } else if (phase === 'REST' && isVisionExercise) {
+        setPhase('DEMO');
+        setPhaseRemaining(DEMONSTRATION_SECONDS);
       } else if (phase === 'REST') {
         setPhase('COUNTDOWN');
         setPhaseRemaining(COUNTDOWN_SECONDS);
@@ -159,7 +176,49 @@ export function GuidedWorkoutRunner({
     }, 1000);
 
     return () => clearTimeout(timer);
-  }, [paused, phase, phaseRemaining]);
+  }, [isVisionExercise, paused, phase, phaseRemaining]);
+
+  useEffect(() => {
+    if (
+      !isFocused ||
+      paused ||
+      phase !== 'ACTIVE' ||
+      !isVisionExercise ||
+      animationOnly ||
+      !visionExerciseCode ||
+      visionSetResult ||
+      cameraAttemptedKey === visionResultKey
+    ) {
+      return;
+    }
+
+    setCameraAttemptedKey(visionResultKey);
+    navigation.navigate('WorkoutCamera', {
+      workoutSessionId: session.id,
+      exerciseId: exercise.exercise.id,
+      exerciseCode: visionExerciseCode,
+      exerciseName: exercise.exercise.name,
+      targetRepetitions: exercise.targetRepetitions,
+      setNumber,
+      resultKey: visionResultKey,
+    });
+  }, [
+    animationOnly,
+    cameraAttemptedKey,
+    exercise.exercise.id,
+    exercise.exercise.name,
+    exercise.targetRepetitions,
+    isFocused,
+    isVisionExercise,
+    navigation,
+    paused,
+    phase,
+    session.id,
+    setNumber,
+    visionExerciseCode,
+    visionResultKey,
+    visionSetResult,
+  ]);
 
   useEffect(() => {
     configureVoiceCoach();
@@ -176,8 +235,7 @@ export function GuidedWorkoutRunner({
 
     let cue: string | undefined;
     if (phase === 'WARM_UP') {
-      cue =
-        'Warm up for 45 seconds. Start with light marching, arm circles, and controlled mobility.';
+      cue = `Warm up for ${WARM_UP_SECONDS} seconds. Start with light marching, arm circles, and controlled mobility.`;
     } else if (phase === 'DEMO') {
       cue = `Watch the ${exercise.exercise.name} demonstration. ${exercise.exercise.instructions}`;
     } else if (phase === 'ACTIVE') {
@@ -347,20 +405,6 @@ export function GuidedWorkoutRunner({
     }
 
     moveToNextExercise();
-  }
-
-  function openVisionCoach() {
-    if (!visionExerciseCode) return;
-
-    navigation.navigate('WorkoutCamera', {
-      workoutSessionId: session.id,
-      exerciseId: exercise.exercise.id,
-      exerciseCode: visionExerciseCode,
-      exerciseName: exercise.exercise.name,
-      targetRepetitions: exercise.targetRepetitions,
-      setNumber,
-      resultKey: visionResultKey,
-    });
   }
 
   function moveToNextExercise() {
@@ -570,7 +614,7 @@ export function GuidedWorkoutRunner({
             <Text style={[styles.demoCountdown, { color: colors.primary }]}>
               Starting in {phaseRemaining}s
             </Text>
-            {exercise.cameraSupported ? (
+            {isVisionExercise ? (
               <View
                 style={[
                   styles.visionBadge,
@@ -579,7 +623,9 @@ export function GuidedWorkoutRunner({
               >
                 <AppIcon name="camera" color={colors.primary} size={14} />
                 <Text style={[styles.visionText, { color: colors.primary }]}>
-                  Vision coaching supported
+                  {animationOnly
+                    ? 'Animation coaching selected'
+                    : 'Camera coach opens automatically'}
                 </Text>
               </View>
             ) : null}
@@ -612,15 +658,29 @@ export function GuidedWorkoutRunner({
             </Text>
             <Text style={[styles.guidance, { color: colors.muted }]}>
               {isVisionExercise
-                ? exercise.exercise.code === 'BICEP_CURL'
-                  ? 'Keep one full arm and your same-side hip visible. GymBro will count each complete curl and coach your elbow position.'
-                  : 'Position your full body in view. GymBro will count each complete squat and coach your form.'
+                ? animationOnly || cameraAttemptedKey === visionResultKey
+                  ? 'Camera coaching has ended. Follow the animation for the rest of this set, then confirm when you finish every repetition.'
+                  : 'Preparing camera coaching. You can switch cameras or return to this animation at any time.'
                 : 'Move with control and keep your breathing steady. Mark the set only after completing the target reps.'}
             </Text>
             <PrimaryButton
-              label={isVisionExercise ? 'Open camera coach' : 'Set complete'}
-              disabled={paused || savingExit}
-              onPress={isVisionExercise ? openVisionCoach : finishCurrentSet}
+              label={
+                isVisionExercise &&
+                !animationOnly &&
+                cameraAttemptedKey !== visionResultKey
+                  ? 'Opening camera coach'
+                  : isVisionExercise
+                  ? 'Set complete with animation'
+                  : 'Set complete'
+              }
+              disabled={
+                paused ||
+                savingExit ||
+                (isVisionExercise &&
+                  !animationOnly &&
+                  cameraAttemptedKey !== visionResultKey)
+              }
+              onPress={() => finishCurrentSet()}
             />
           </>
         ) : null}

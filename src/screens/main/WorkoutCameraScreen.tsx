@@ -35,8 +35,9 @@ import type { VisionFrameResult, VisionSummary } from '../../types/vision';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'WorkoutCamera'>;
 type CameraState = 'READY' | 'RUNNING' | 'PAUSED' | 'SAVING' | 'COMPLETE';
+type CameraPosition = 'front' | 'back';
 
-const FRAME_INTERVAL_MS = 1000;
+const FRAME_INTERVAL_MS = 500;
 
 const PHASE_LABELS = {
   STANDING: 'Standing',
@@ -59,7 +60,13 @@ function formFlagLabel(flag: string) {
 
 export function WorkoutCameraScreen({ navigation, route }: Props) {
   const { colors } = useTheme();
-  const device = useCameraDevice('back');
+  const frontDevice = useCameraDevice('front');
+  const backDevice = useCameraDevice('back');
+  const [cameraPosition, setCameraPosition] = useState<CameraPosition>('back');
+  const device =
+    cameraPosition === 'front'
+      ? frontDevice ?? backDevice
+      : backDevice ?? frontDevice;
   const permission = useCameraPermission();
   const photoOutput = usePhotoOutput({
     targetResolution: CommonResolutions.VGA_4_3,
@@ -68,6 +75,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     qualityPrioritization: 'speed',
   });
   const publishResult = useVisionWorkoutStore(state => state.publish);
+  const preferAnimation = useVisionWorkoutStore(state => state.preferAnimation);
 
   const [cameraState, setCameraState] = useState<CameraState>('READY');
   const [analysisSessionId, setAnalysisSessionId] = useState<string>();
@@ -75,7 +83,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const [pendingSummary, setPendingSummary] = useState<VisionSummary>();
   const [savedSummary, setSavedSummary] = useState<VisionSummary>();
   const [error, setError] = useState<string>();
+  const [startFailed, setStartFailed] = useState(false);
+  const [allowCameraExit, setAllowCameraExit] = useState(false);
   const captureInFlight = useRef(false);
+  const permissionRequestStarted = useRef(false);
+  const autoStartAttempted = useRef(false);
   const analysisSessionRef = useRef<string | undefined>(undefined);
   const analysisFinishedRef = useRef(false);
   const lastSpokenRep = useRef(0);
@@ -96,6 +108,19 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   useEffect(() => {
     analysisSessionRef.current = analysisSessionId;
   }, [analysisSessionId]);
+
+  useEffect(() => {
+    if (
+      permission.hasPermission ||
+      !permission.canRequestPermission ||
+      permissionRequestStarted.current
+    ) {
+      return;
+    }
+
+    permissionRequestStarted.current = true;
+    permission.requestPermission().catch(() => undefined);
+  }, [permission]);
 
   useEffect(
     () => () => {
@@ -178,7 +203,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
   const hasUncommittedResult = Boolean(analysisSessionId || pendingSummary);
   usePreventRemove(
-    hasUncommittedResult && cameraState !== 'COMPLETE',
+    hasUncommittedResult && cameraState !== 'COMPLETE' && !allowCameraExit,
     event => {
       Alert.alert(
         'Leave camera coaching?',
@@ -190,6 +215,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
             style: 'destructive',
             onPress: async () => {
               analysisFinishedRef.current = true;
+              preferAnimation(workoutSessionId);
               if (analysisSessionId) {
                 await visionApi
                   .cancelSession(exerciseCode, analysisSessionId)
@@ -197,7 +223,10 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
               }
               setAnalysisSessionId(undefined);
               setPendingSummary(undefined);
-              navigation.dispatch(event.data.action);
+              setAllowCameraExit(true);
+              requestAnimationFrame(() =>
+                navigation.dispatch(event.data.action),
+              );
             },
           },
         ],
@@ -205,8 +234,9 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     },
   );
 
-  async function startTracking() {
+  const startTracking = useCallback(async () => {
     setError(undefined);
+    setStartFailed(false);
 
     try {
       const session = await visionApi.startSession(
@@ -240,7 +270,44 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       ).catch(() => undefined);
     } catch (caught) {
       setError(visionErrorMessage(caught));
+      setStartFailed(true);
     }
+  }, [exerciseCode, targetRepetitions]);
+
+  useEffect(() => {
+    if (
+      !permission.hasPermission ||
+      !device ||
+      cameraState !== 'READY' ||
+      autoStartAttempted.current
+    ) {
+      return;
+    }
+
+    autoStartAttempted.current = true;
+    startTracking().catch(() => undefined);
+  }, [cameraState, device, permission.hasPermission, startTracking]);
+
+  function useAnimationInstead() {
+    stopCoachVoice().catch(() => undefined);
+    analysisFinishedRef.current = true;
+    preferAnimation(workoutSessionId);
+    const sessionId = analysisSessionRef.current;
+
+    if (sessionId) {
+      visionApi.cancelSession(exerciseCode, sessionId).catch(() => undefined);
+    }
+
+    setCameraState('PAUSED');
+    setAnalysisSessionId(undefined);
+    setPendingSummary(undefined);
+    setAllowCameraExit(true);
+    requestAnimationFrame(() => navigation.goBack());
+  }
+
+  function flipCamera() {
+    if (!frontDevice || !backDevice) return;
+    setCameraPosition(current => (current === 'back' ? 'front' : 'back'));
   }
 
   async function finishAndSave() {
@@ -348,6 +415,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
               }
             }}
           />
+          <PrimaryButton
+            label="Continue with animation"
+            variant="secondary"
+            onPress={useAnimationInstead}
+          />
         </View>
       </Screen>
     );
@@ -358,11 +430,16 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       <Screen>
         <View style={styles.permissionContent}>
           <Text style={[styles.permissionTitle, { color: colors.text }]}>
-            No rear camera found
+            No camera found
           </Text>
           <Text style={[styles.centerText, { color: colors.muted }]}>
-            Connect or enable a camera, then try again.
+            GymBro cannot access a front or rear camera on this device. You can
+            continue the set using the exercise animation.
           </Text>
+          <PrimaryButton
+            label="Continue with animation"
+            onPress={useAnimationInstead}
+          />
         </View>
       </Screen>
     );
@@ -441,6 +518,21 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
                   : 'READY'}
               </Text>
             </View>
+            {frontDevice && backDevice ? (
+              <Pressable
+                accessibilityLabel={`Switch to ${
+                  cameraPosition === 'back' ? 'front' : 'rear'
+                } camera`}
+                accessibilityRole="button"
+                onPress={flipCamera}
+                style={styles.flipButton}
+              >
+                <AppIcon name="cameraRotate" color="#FFFFFF" size={18} />
+                <Text style={styles.flipText}>
+                  {cameraPosition === 'back' ? 'FRONT' : 'REAR'}
+                </Text>
+              </Pressable>
+            ) : null}
             <View style={styles.repOverlay}>
               <Text style={styles.repNumber}>{repetitions}</Text>
               <Text style={styles.repTarget}>OF {targetRepetitions} REPS</Text>
@@ -487,12 +579,17 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
       <View style={[styles.feedback, { backgroundColor: colors.primarySoft }]}>
         <AppIcon name="info" color={colors.primary} size={18} />
-        <Text style={[styles.feedbackText, { color: colors.text }]}>
-          {latestFrame?.feedback ??
-            (exerciseCode === 'BICEP_CURL'
-              ? 'Place your working arm inside the guide, then start.'
-              : 'Place your full body inside the guide, then start.')}
-        </Text>
+        <View style={styles.feedbackCopy}>
+          <Text style={[styles.feedbackLabel, { color: colors.primary }]}>
+            DO THIS NOW
+          </Text>
+          <Text style={[styles.feedbackText, { color: colors.text }]}>
+            {latestFrame?.feedback ??
+              (exerciseCode === 'BICEP_CURL'
+                ? 'Show one full arm and the same-side hip, then fully straighten that arm to begin.'
+                : 'Show your full body, stand upright and hold still briefly to begin.')}
+          </Text>
+        </View>
       </View>
 
       {formFlags.length ? (
@@ -512,21 +609,43 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
       <StatusNotice message={error} tone="error" />
 
-      {cameraState === 'READY' ? (
-        <PrimaryButton label="Start camera coaching" onPress={startTracking} />
+      {cameraState === 'READY' && !startFailed ? (
+        <PrimaryButton
+          label="Starting camera coach"
+          loading
+          loadingLabel="Starting camera coach"
+          onPress={() => undefined}
+        />
+      ) : null}
+      {cameraState === 'READY' && startFailed ? (
+        <View style={styles.controlStack}>
+          <PrimaryButton label="Try camera again" onPress={startTracking} />
+          <PrimaryButton
+            label="Use animation instead"
+            variant="secondary"
+            onPress={useAnimationInstead}
+          />
+        </View>
       ) : null}
       {cameraState === 'RUNNING' || cameraState === 'PAUSED' ? (
-        <View style={styles.actions}>
+        <View style={styles.controlStack}>
+          <View style={styles.actions}>
+            <PrimaryButton
+              label={cameraState === 'PAUSED' ? 'Resume' : 'Pause'}
+              variant="secondary"
+              onPress={() =>
+                setCameraState(value =>
+                  value === 'RUNNING' ? 'PAUSED' : 'RUNNING',
+                )
+              }
+            />
+            <PrimaryButton label="Finish set" onPress={finishAndSave} />
+          </View>
           <PrimaryButton
-            label={cameraState === 'PAUSED' ? 'Resume' : 'Pause'}
+            label="Stop camera and use animation"
             variant="secondary"
-            onPress={() =>
-              setCameraState(value =>
-                value === 'RUNNING' ? 'PAUSED' : 'RUNNING',
-              )
-            }
+            onPress={useAnimationInstead}
           />
-          <PrimaryButton label="Finish set" onPress={finishAndSave} />
         </View>
       ) : null}
       {cameraState === 'SAVING' ? (
@@ -610,6 +729,25 @@ const styles = StyleSheet.create({
     fontWeight: '900',
     letterSpacing: 1,
   },
+  flipButton: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(7,12,9,0.76)',
+    borderRadius: 17,
+    bottom: 16,
+    flexDirection: 'row',
+    gap: 7,
+    left: 16,
+    paddingHorizontal: 12,
+    paddingVertical: 9,
+    position: 'absolute',
+  },
+  flipText: {
+    color: '#FFFFFF',
+    fontFamily: fonts.body,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
   repOverlay: {
     alignItems: 'flex-end',
     backgroundColor: 'rgba(7,12,9,0.72)',
@@ -651,14 +789,20 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   feedback: {
-    alignItems: 'center',
+    alignItems: 'flex-start',
     borderRadius: 15,
     flexDirection: 'row',
     gap: 10,
     padding: 13,
   },
+  feedbackCopy: { flex: 1, gap: 3 },
+  feedbackLabel: {
+    fontFamily: fonts.body,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
   feedbackText: {
-    flex: 1,
     fontFamily: fonts.body,
     fontSize: 13,
     fontWeight: '700',
@@ -673,6 +817,7 @@ const styles = StyleSheet.create({
   },
   flagText: { fontFamily: fonts.body, fontSize: 11, fontWeight: '800' },
   actions: { flexDirection: 'row', gap: 10 },
+  controlStack: { gap: 10 },
   permissionContent: { flex: 1, gap: 18, justifyContent: 'center' },
   permissionIcon: {
     alignItems: 'center',
