@@ -5,7 +5,15 @@ import {
 } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  Alert,
+  Modal,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 
 import { AppIcon } from '../../components/AppIcon';
 import { Card } from '../../components/Card';
@@ -36,6 +44,7 @@ import {
 } from './voiceCoach';
 import {
   formatTimer,
+  RECOVERY_SECONDS,
   WARM_UP_SECONDS,
   workoutMinimumSeconds,
 } from './workoutTiming';
@@ -49,7 +58,7 @@ type Props = {
   onSkip: () => void;
 };
 
-const DEMONSTRATION_SECONDS = 6;
+const DEMONSTRATION_SECONDS = 8;
 const COUNTDOWN_SECONDS = 3;
 
 function secondsSince(value?: string) {
@@ -102,6 +111,8 @@ export function GuidedWorkoutRunner({
   const [allowExit, setAllowExit] = useState(false);
   const [savingExit, setSavingExit] = useState(false);
   const [cameraAttemptedKey, setCameraAttemptedKey] = useState<string>();
+  const [repPromptVisible, setRepPromptVisible] = useState(false);
+  const [manualRepetitions, setManualRepetitions] = useState('0');
 
   const exercise = workout.exercises[exerciseIndex];
   const visionResultKey = `${session.id}:${exercise.exercise.id}:${setNumber}`;
@@ -111,6 +122,13 @@ export function GuidedWorkoutRunner({
   const clearVisionSetResult = useVisionWorkoutStore(state => state.clear);
   const animationOnly = useVisionWorkoutStore(
     state => state.animationOnlySessions[session.id] ?? false,
+  );
+  const cameraRepetitions = useVisionWorkoutStore(
+    state => state.cameraProgress[visionResultKey] ?? 0,
+  );
+  const allowCamera = useVisionWorkoutStore(state => state.allowCamera);
+  const saveCameraProgress = useVisionWorkoutStore(
+    state => state.saveCameraProgress,
   );
   const visionExerciseCode =
     exercise.exercise.code === 'BODYWEIGHT_SQUAT' ||
@@ -199,6 +217,7 @@ export function GuidedWorkoutRunner({
       exerciseCode: visionExerciseCode,
       exerciseName: exercise.exercise.name,
       targetRepetitions: exercise.targetRepetitions,
+      initialRepetitions: 0,
       setNumber,
       resultKey: visionResultKey,
     });
@@ -241,7 +260,7 @@ export function GuidedWorkoutRunner({
     } else if (phase === 'ACTIVE') {
       cue = `Set ${setNumber} of ${exercise.sets}. Complete ${exercise.targetRepetitions} controlled repetitions.`;
     } else if (phase === 'REST') {
-      cue = `Set complete. Rest for ${exercise.restSeconds} seconds.`;
+      cue = `Set complete. Recover for ${RECOVERY_SECONDS} seconds.`;
     } else if (phase === 'COOLDOWN') {
       cue = 'All exercises are finished. Cool down and keep moving gently.';
     }
@@ -256,7 +275,6 @@ export function GuidedWorkoutRunner({
   }, [
     exercise.exercise.instructions,
     exercise.exercise.name,
-    exercise.restSeconds,
     exercise.sets,
     exercise.targetRepetitions,
     isFocused,
@@ -308,7 +326,7 @@ export function GuidedWorkoutRunner({
     if (setNumber < exercise.sets) {
       setSetNumber(value => value + 1);
       setPhase('REST');
-      setPhaseRemaining(exercise.restSeconds);
+      setPhaseRemaining(RECOVERY_SECONDS);
     } else if (exerciseIndex < workout.exercises.length - 1) {
       setExerciseIndex(value => value + 1);
       setSetNumber(1);
@@ -321,7 +339,6 @@ export function GuidedWorkoutRunner({
   }, [
     clearVisionSetResult,
     exercise.exercise.id,
-    exercise.restSeconds,
     exercise.sets,
     exercise.targetRepetitions,
     exerciseIndex,
@@ -400,11 +417,71 @@ export function GuidedWorkoutRunner({
     if (setNumber < exercise.sets) {
       setSetNumber(value => value + 1);
       setPhase('REST');
-      setPhaseRemaining(exercise.restSeconds);
+      setPhaseRemaining(RECOVERY_SECONDS);
       return;
     }
 
     moveToNextExercise();
+  }
+
+  function openCameraRepPrompt() {
+    setManualRepetitions('0');
+    setPaused(true);
+    setRepPromptVisible(true);
+  }
+
+  function closeCameraRepPrompt() {
+    setRepPromptVisible(false);
+    setPaused(false);
+  }
+
+  function resumeCameraCoach() {
+    if (!visionExerciseCode) return;
+
+    const additionalRepetitions = Number.parseInt(manualRepetitions, 10);
+    const remainingRepetitions = Math.max(
+      0,
+      exercise.targetRepetitions - cameraRepetitions,
+    );
+
+    if (
+      Number.isNaN(additionalRepetitions) ||
+      additionalRepetitions < 0 ||
+      additionalRepetitions > remainingRepetitions
+    ) {
+      Alert.alert(
+        'Check the repetition count',
+        `Enter a number from 0 to ${remainingRepetitions}.`,
+      );
+      return;
+    }
+
+    const completedRepetitions = Math.min(
+      exercise.targetRepetitions,
+      cameraRepetitions + additionalRepetitions,
+    );
+
+    saveCameraProgress(visionResultKey, completedRepetitions);
+    setRepPromptVisible(false);
+    setPaused(false);
+
+    if (completedRepetitions >= exercise.targetRepetitions) {
+      finishCurrentSet(completedRepetitions);
+      return;
+    }
+
+    allowCamera(session.id);
+    setCameraAttemptedKey(visionResultKey);
+    navigation.navigate('WorkoutCamera', {
+      workoutSessionId: session.id,
+      exerciseId: exercise.exercise.id,
+      exerciseCode: visionExerciseCode,
+      exerciseName: exercise.exercise.name,
+      targetRepetitions: exercise.targetRepetitions,
+      initialRepetitions: completedRepetitions,
+      setNumber,
+      resultKey: visionResultKey,
+    });
   }
 
   function moveToNextExercise() {
@@ -615,18 +692,27 @@ export function GuidedWorkoutRunner({
               Starting in {phaseRemaining}s
             </Text>
             {isVisionExercise ? (
-              <View
-                style={[
-                  styles.visionBadge,
-                  { backgroundColor: colors.primarySoft },
-                ]}
-              >
-                <AppIcon name="camera" color={colors.primary} size={14} />
-                <Text style={[styles.visionText, { color: colors.primary }]}>
-                  {animationOnly
-                    ? 'Animation coaching selected'
-                    : 'Camera coach opens automatically'}
-                </Text>
+              <View style={styles.visionIntro}>
+                <View
+                  style={[
+                    styles.visionBadge,
+                    { backgroundColor: colors.primarySoft },
+                  ]}
+                >
+                  <AppIcon name="camera" color={colors.primary} size={14} />
+                  <Text style={[styles.visionText, { color: colors.primary }]}>
+                    {animationOnly
+                      ? 'Animation coaching selected'
+                      : 'Camera coach opens automatically'}
+                  </Text>
+                </View>
+                {!animationOnly ? (
+                  <Text style={[styles.cameraNotice, { color: colors.muted }]}>
+                    After this 8-second preview, GymBro will open the camera,
+                    count complete reps and give live form corrections. You can
+                    switch cameras or return to the animation at any time.
+                  </Text>
+                ) : null}
               </View>
             ) : null}
           </>
@@ -682,6 +768,15 @@ export function GuidedWorkoutRunner({
               }
               onPress={() => finishCurrentSet()}
             />
+            {isVisionExercise &&
+            (animationOnly || cameraAttemptedKey === visionResultKey) ? (
+              <PrimaryButton
+                label="Return to camera coach"
+                variant="secondary"
+                disabled={paused || savingExit}
+                onPress={openCameraRepPrompt}
+              />
+            ) : null}
           </>
         ) : null}
 
@@ -792,6 +887,66 @@ export function GuidedWorkoutRunner({
           </Text>
         </View>
       </Pressable>
+
+      <Modal
+        animationType="fade"
+        onRequestClose={closeCameraRepPrompt}
+        transparent
+        visible={repPromptVisible}
+      >
+        <View style={styles.modalBackdrop}>
+          <View style={[styles.repPrompt, { backgroundColor: colors.surface }]}>
+            <View
+              style={[
+                styles.repPromptIcon,
+                { backgroundColor: colors.primarySoft },
+              ]}
+            >
+              <AppIcon name="camera" color={colors.primary} size={22} />
+            </View>
+            <Text style={[styles.repPromptTitle, { color: colors.text }]}>
+              Continue with camera coaching?
+            </Text>
+            <Text style={[styles.repPromptCopy, { color: colors.muted }]}>
+              The workout timer is paused. GymBro previously counted{' '}
+              {cameraRepetitions} {cameraRepetitions === 1 ? 'rep' : 'reps'}.
+              How many additional reps did you complete while following the
+              animation?
+            </Text>
+            <TextInput
+              accessibilityLabel="Additional repetitions completed"
+              keyboardType="number-pad"
+              maxLength={2}
+              onChangeText={value =>
+                setManualRepetitions(value.replace(/[^0-9]/g, ''))
+              }
+              placeholder="0"
+              placeholderTextColor={colors.muted}
+              selectTextOnFocus
+              style={[
+                styles.repInput,
+                {
+                  backgroundColor: colors.surfaceRaised,
+                  borderColor: colors.border,
+                  color: colors.text,
+                },
+              ]}
+              value={manualRepetitions}
+            />
+            <View style={styles.repPromptActions}>
+              <PrimaryButton
+                label="Keep using animation"
+                variant="secondary"
+                onPress={closeCameraRepPrompt}
+              />
+              <PrimaryButton
+                label="Open camera coach"
+                onPress={resumeCameraCoach}
+              />
+            </View>
+          </View>
+        </View>
+      </Modal>
     </Screen>
   );
 }
@@ -899,6 +1054,7 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
   demoCountdown: { fontFamily: fonts.body, fontSize: 14, fontWeight: '900' },
+  visionIntro: { alignItems: 'center', gap: 10, width: '100%' },
   visionBadge: {
     alignItems: 'center',
     borderRadius: 18,
@@ -908,6 +1064,13 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
   },
   visionText: { fontFamily: fonts.body, fontSize: 12, fontWeight: '800' },
+  cameraNotice: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 18,
+    maxWidth: 460,
+    textAlign: 'center',
+  },
   countdown: { fontFamily: fonts.display, fontSize: 118, lineHeight: 128 },
   setLabel: {
     fontFamily: fonts.body,
@@ -965,6 +1128,47 @@ const styles = StyleSheet.create({
     lineHeight: 16,
     marginTop: 2,
   },
+  modalBackdrop: {
+    alignItems: 'center',
+    backgroundColor: 'rgba(4, 10, 7, 0.72)',
+    flex: 1,
+    justifyContent: 'center',
+    padding: 22,
+  },
+  repPrompt: {
+    borderRadius: 26,
+    gap: 16,
+    maxWidth: 460,
+    padding: 24,
+    width: '100%',
+  },
+  repPromptIcon: {
+    alignItems: 'center',
+    borderRadius: 25,
+    height: 50,
+    justifyContent: 'center',
+    width: 50,
+  },
+  repPromptTitle: {
+    fontFamily: fonts.displaySemibold,
+    fontSize: 25,
+    lineHeight: 30,
+  },
+  repPromptCopy: {
+    fontFamily: fonts.body,
+    fontSize: 14,
+    lineHeight: 21,
+  },
+  repInput: {
+    borderRadius: 18,
+    borderWidth: 1,
+    fontFamily: fonts.displaySemibold,
+    fontSize: 24,
+    minHeight: 58,
+    paddingHorizontal: 18,
+    textAlign: 'center',
+  },
+  repPromptActions: { gap: 10 },
   actionPressed: { opacity: 0.78, transform: [{ scale: 0.99 }] },
   actionDisabled: { opacity: 0.48 },
 });

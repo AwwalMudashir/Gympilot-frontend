@@ -86,10 +86,11 @@ export function visionErrorMessage(error: unknown) {
   if (!error.response) {
     return 'Cannot reach the GymBro vision service. Check your internet connection and try again.';
   }
-  if ([502, 503, 504].includes(error.response.status)) {
-    return 'The vision coach is waking up. Wait about a minute, then start the set again.';
-  }
   const detail = (error.response.data as { detail?: string } | undefined)
     ?.detail;
+  if ([502, 503, 504].includes(error.response.status)) {
+    if (detail) return detail;
+    return 'The vision coach is waking up. Wait about a minute, then start the set again.';
+  }
   return detail ?? 'Vision coaching could not analyse this frame.';
 }

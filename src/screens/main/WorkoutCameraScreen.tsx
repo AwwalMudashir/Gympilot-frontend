@@ -75,6 +75,9 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     qualityPrioritization: 'speed',
   });
   const publishResult = useVisionWorkoutStore(state => state.publish);
+  const saveCameraProgress = useVisionWorkoutStore(
+    state => state.saveCameraProgress,
+  );
   const preferAnimation = useVisionWorkoutStore(state => state.preferAnimation);
 
   const [cameraState, setCameraState] = useState<CameraState>('READY');
@@ -101,9 +104,14 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     exerciseCode,
     exerciseName,
     targetRepetitions,
+    initialRepetitions = 0,
     setNumber,
     resultKey,
   } = route.params;
+  const cameraTargetRepetitions = Math.max(
+    1,
+    targetRepetitions - initialRepetitions,
+  );
 
   useEffect(() => {
     analysisSessionRef.current = analysisSessionId;
@@ -155,7 +163,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         lastSpokenGuidance.current = undefined;
       }
 
-      if (result.repetitions >= targetRepetitions) {
+      if (initialRepetitions + result.repetitions >= targetRepetitions) {
         setCameraState('PAUSED');
       }
 
@@ -188,7 +196,13 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     } finally {
       captureInFlight.current = false;
     }
-  }, [analysisSessionId, exerciseCode, photoOutput, targetRepetitions]);
+  }, [
+    analysisSessionId,
+    exerciseCode,
+    initialRepetitions,
+    photoOutput,
+    targetRepetitions,
+  ]);
 
   useEffect(() => {
     if (cameraState !== 'RUNNING' || !analysisSessionId) return;
@@ -216,6 +230,13 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
             onPress: async () => {
               analysisFinishedRef.current = true;
               preferAnimation(workoutSessionId);
+              saveCameraProgress(
+                resultKey,
+                Math.min(
+                  targetRepetitions,
+                  initialRepetitions + (latestFrame?.repetitions ?? 0),
+                ),
+              );
               if (analysisSessionId) {
                 await visionApi
                   .cancelSession(exerciseCode, analysisSessionId)
@@ -241,7 +262,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     try {
       const session = await visionApi.startSession(
         exerciseCode,
-        targetRepetitions,
+        cameraTargetRepetitions,
       );
       analysisFinishedRef.current = false;
       lastSpokenRep.current = 0;
@@ -253,7 +274,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         session_id: session.session_id,
         pose_detected: false,
         repetitions: 0,
-        target_repetitions: targetRepetitions,
+        target_repetitions: cameraTargetRepetitions,
         phase: session.phase,
         calibrated: session.calibrated ?? false,
         form_flags: [],
@@ -264,7 +285,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       });
       setCameraState('RUNNING');
       speakCoachCue(
-        `Camera coaching started. Complete ${targetRepetitions} controlled ${
+        `Camera coaching started. Complete ${cameraTargetRepetitions} controlled ${
           exerciseCode === 'BICEP_CURL' ? 'curls' : 'squats'
         }.`,
       ).catch(() => undefined);
@@ -272,7 +293,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       setError(visionErrorMessage(caught));
       setStartFailed(true);
     }
-  }, [exerciseCode, targetRepetitions]);
+  }, [cameraTargetRepetitions, exerciseCode]);
 
   useEffect(() => {
     if (
@@ -292,6 +313,13 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     stopCoachVoice().catch(() => undefined);
     analysisFinishedRef.current = true;
     preferAnimation(workoutSessionId);
+    saveCameraProgress(
+      resultKey,
+      Math.min(
+        targetRepetitions,
+        initialRepetitions + (latestFrame?.repetitions ?? 0),
+      ),
+    );
     const sessionId = analysisSessionRef.current;
 
     if (sessionId) {
@@ -311,7 +339,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   }
 
   async function finishAndSave() {
-    const repetitions = latestFrame?.repetitions ?? 0;
+    const cameraRepetitions = latestFrame?.repetitions ?? 0;
+    const repetitions = Math.min(
+      targetRepetitions,
+      initialRepetitions + cameraRepetitions,
+    );
     if (!pendingSummary && repetitions < targetRepetitions) {
       Alert.alert(
         'Set still in progress',
@@ -360,7 +392,10 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         workoutSessionId,
         exerciseId,
         completedSets: setNumber,
-        completedRepetitions: summary.repetitions,
+        completedRepetitions: Math.min(
+          targetRepetitions,
+          initialRepetitions + summary.repetitions,
+        ),
         averageTempoSeconds: summary.average_tempo_seconds,
         formFlags: summary.form_flags,
         score: summary.score,
@@ -368,7 +403,10 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
       publishResult({
         resultKey,
-        repetitions: summary.repetitions,
+        repetitions: Math.min(
+          targetRepetitions,
+          initialRepetitions + summary.repetitions,
+        ),
         score: summary.score,
         formFlags: summary.form_flags,
       });
@@ -376,7 +414,10 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       setPendingSummary(undefined);
       setCameraState('COMPLETE');
       speakCoachCue(
-        `Set complete. ${summary.repetitions} repetitions recorded.`,
+        `Set complete. ${Math.min(
+          targetRepetitions,
+          initialRepetitions + summary.repetitions,
+        )} repetitions recorded.`,
       ).catch(() => undefined);
     } catch (caught) {
       setError(apiErrorMessage(caught, 'The summary could not be saved.'));
@@ -445,8 +486,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     );
   }
 
-  const repetitions =
-    savedSummary?.repetitions ?? latestFrame?.repetitions ?? 0;
+  const repetitions = Math.min(
+    targetRepetitions,
+    initialRepetitions +
+      (savedSummary?.repetitions ?? latestFrame?.repetitions ?? 0),
+  );
   const phase = latestFrame?.phase ?? 'STANDING';
   const calibrated =
     latestFrame?.calibrated ?? latestFrame?.pose_detected ?? false;

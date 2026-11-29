@@ -9,6 +9,7 @@ import { Screen } from '../../components/Screen';
 import { StateView } from '../../components/StateView';
 import { StatusNotice } from '../../components/StatusNotice';
 import { GuidedWorkoutRunner } from '../../features/workout/GuidedWorkoutRunner';
+import { RECOVERY_SECONDS } from '../../features/workout/workoutTiming';
 import type { MainStackParamList } from '../../navigation/types';
 import { apiErrorMessage } from '../../services/http';
 import { workoutApi } from '../../services/workoutApi';
@@ -301,7 +302,7 @@ export function WorkoutDetailScreen({ route }: Props) {
             <View style={styles.exerciseMetaItem}>
               <AppIcon name="clock" color={colors.muted} size={13} />
               <Text style={[styles.restText, { color: colors.muted }]}>
-                {item.restSeconds}s rest
+                {RECOVERY_SECONDS}s recovery
               </Text>
             </View>
             <View style={styles.exerciseMetaItem}>

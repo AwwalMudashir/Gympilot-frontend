@@ -29,6 +29,7 @@ export type MainStackParamList = {
     exerciseCode: import('../types/vision').VisionExerciseCode;
     exerciseName: string;
     targetRepetitions: number;
+    initialRepetitions?: number;
     setNumber: number;
     resultKey: string;
   };

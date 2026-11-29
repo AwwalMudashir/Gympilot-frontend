@@ -1,6 +1,7 @@
 import type { WorkoutDay } from '../../types/workout';
 
 export const WARM_UP_SECONDS = 20;
+export const RECOVERY_SECONDS = 30;
 const REPETITION_SECONDS = 3;
 const EXERCISE_TRANSITION_SECONDS = 45;
 
@@ -11,7 +12,7 @@ export function workoutMinimumSeconds(workout: WorkoutDay) {
     0,
   );
   const restSeconds = workout.exercises.reduce(
-    (total, item) => total + Math.max(0, item.sets - 1) * item.restSeconds,
+    (total, item) => total + Math.max(0, item.sets - 1) * RECOVERY_SECONDS,
     0,
   );
   const transitionSeconds =

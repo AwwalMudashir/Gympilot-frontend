@@ -1,5 +1,6 @@
 import {
   formatTimer,
+  RECOVERY_SECONDS,
   WARM_UP_SECONDS,
   workoutMinimumSeconds,
 } from '../src/features/workout/workoutTiming';
@@ -36,11 +37,12 @@ const workout: WorkoutDay = {
 describe('workout timing', () => {
   it('uses warm-up, movement and between-set rests for the minimum duration', () => {
     expect(WARM_UP_SECONDS).toBe(20);
-    expect(workoutMinimumSeconds(workout)).toBe(230);
+    expect(RECOVERY_SECONDS).toBe(30);
+    expect(workoutMinimumSeconds(workout)).toBe(170);
   });
 
   it('formats workout timers consistently', () => {
     expect(formatTimer(0)).toBe('00:00');
-    expect(formatTimer(230)).toBe('03:50');
+    expect(formatTimer(170)).toBe('02:50');
   });
 });
