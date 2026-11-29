@@ -3,6 +3,13 @@ export type CurlPhase = 'EXTENDED' | 'CURLING' | 'CONTRACTED' | 'LOWERING';
 export type VisionPhase = SquatPhase | CurlPhase;
 export type VisionExerciseCode = 'BODYWEIGHT_SQUAT' | 'BICEP_CURL';
 
+export type PoseLandmarkPoint = {
+  name: string;
+  x: number;
+  y: number;
+  visibility: number;
+};
+
 export type VisionSession = {
   session_id: string;
   exercise: VisionExerciseCode;
@@ -24,6 +31,7 @@ export type VisionFrameResult = {
   forward_lean_angle?: number;
   elbow_angle?: number;
   upper_arm_angle?: number;
+  landmarks?: PoseLandmarkPoint[];
   form_flags: string[];
   feedback: string;
 };

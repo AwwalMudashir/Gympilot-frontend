@@ -25,6 +25,8 @@ import {
   speakCoachCue,
   stopCoachVoice,
 } from '../../features/workout/voiceCoach';
+import { PoseSkeletonOverlay } from '../../features/workout/PoseSkeletonOverlay';
+import { useKeepAwake } from '../../features/workout/useKeepAwake';
 import type { MainStackParamList } from '../../navigation/types';
 import { apiErrorMessage } from '../../services/http';
 import { visionApi, visionErrorMessage } from '../../services/visionApi';
@@ -59,6 +61,7 @@ function formFlagLabel(flag: string) {
 }
 
 export function WorkoutCameraScreen({ navigation, route }: Props) {
+  useKeepAwake();
   const { colors } = useTheme();
   const frontDevice = useCameraDevice('front');
   const backDevice = useCameraDevice('back');
@@ -497,7 +500,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const formFlags = savedSummary?.form_flags ?? latestFrame?.form_flags ?? [];
 
   return (
-    <Screen>
+    <Screen scroll>
       <View style={styles.header}>
         <Pressable
           accessibilityLabel="Back to workout"
@@ -546,12 +549,21 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
         {cameraState !== 'COMPLETE' ? (
           <>
-            <View
-              style={[
-                styles.positionGuide,
-                exerciseCode === 'BICEP_CURL' ? styles.curlPositionGuide : null,
-              ]}
-            />
+            {latestFrame?.pose_detected && latestFrame.landmarks?.length ? (
+              <PoseSkeletonOverlay
+                landmarks={latestFrame.landmarks}
+                mirrored={cameraPosition === 'front'}
+              />
+            ) : (
+              <View
+                style={[
+                  styles.positionGuide,
+                  exerciseCode === 'BICEP_CURL'
+                    ? styles.curlPositionGuide
+                    : null,
+                ]}
+              />
+            )}
             <View style={styles.liveBadge}>
               <View style={styles.liveDot} />
               <Text style={styles.liveText}>
@@ -729,11 +741,12 @@ const styles = StyleSheet.create({
   setBadge: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8 },
   setBadgeText: { fontFamily: fonts.body, fontSize: 11, fontWeight: '900' },
   cameraFrame: {
+    alignSelf: 'center',
+    aspectRatio: 3 / 4,
     backgroundColor: '#050706',
     borderRadius: 24,
-    flex: 1,
-    minHeight: 360,
     overflow: 'hidden',
+    width: '100%',
   },
   positionGuide: {
     borderColor: 'rgba(255,255,255,0.65)',

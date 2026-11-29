@@ -42,6 +42,7 @@ import {
   speakCoachCue,
   stopCoachVoice,
 } from './voiceCoach';
+import { useKeepAwake } from './useKeepAwake';
 import {
   formatTimer,
   RECOVERY_SECONDS,
@@ -77,6 +78,7 @@ export function GuidedWorkoutRunner({
   onSaveAndExit,
   onSkip,
 }: Props) {
+  useKeepAwake();
   const { colors } = useTheme();
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
