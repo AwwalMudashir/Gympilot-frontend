@@ -40,6 +40,7 @@ import {
 import {
   configureVoiceCoach,
   speakCoachCue,
+  speakCoachCueAndWait,
   stopCoachVoice,
 } from './voiceCoach';
 import { useKeepAwake } from './useKeepAwake';
@@ -60,6 +61,7 @@ type Props = {
 };
 
 const DEMONSTRATION_SECONDS = 8;
+const VISION_INTRO_MAX_SECONDS = 10;
 const COUNTDOWN_SECONDS = 3;
 
 function secondsSince(value?: string) {
@@ -176,8 +178,14 @@ export function GuidedWorkoutRunner({
 
       if (phase === 'WARM_UP') {
         setPhase('DEMO');
-        setPhaseRemaining(DEMONSTRATION_SECONDS);
+        setPhaseRemaining(
+          isVisionExercise
+            ? VISION_INTRO_MAX_SECONDS
+            : DEMONSTRATION_SECONDS,
+        );
       } else if (phase === 'DEMO' && isVisionExercise) {
+        // The vision introduction normally advances when its spoken guidance
+        // finishes. This is only the ten-second safety fallback.
         setPhase('ACTIVE');
         setPhaseRemaining(0);
       } else if (phase === 'DEMO') {
@@ -188,7 +196,7 @@ export function GuidedWorkoutRunner({
         setPhaseRemaining(0);
       } else if (phase === 'REST' && isVisionExercise) {
         setPhase('DEMO');
-        setPhaseRemaining(DEMONSTRATION_SECONDS);
+        setPhaseRemaining(VISION_INTRO_MAX_SECONDS);
       } else if (phase === 'REST') {
         setPhase('COUNTDOWN');
         setPhaseRemaining(COUNTDOWN_SECONDS);
@@ -257,7 +265,7 @@ export function GuidedWorkoutRunner({
     let cue: string | undefined;
     if (phase === 'WARM_UP') {
       cue = `Warm up for ${WARM_UP_SECONDS} seconds. Start with light marching, arm circles, and controlled mobility.`;
-    } else if (phase === 'DEMO') {
+    } else if (phase === 'DEMO' && !isVisionExercise) {
       cue = `Watch the ${exercise.exercise.name} demonstration. ${exercise.exercise.instructions}`;
     } else if (phase === 'ACTIVE') {
       cue = `Set ${setNumber} of ${exercise.sets}. Complete ${exercise.targetRepetitions} controlled repetitions.`;
@@ -283,6 +291,49 @@ export function GuidedWorkoutRunner({
     paused,
     phase,
     setNumber,
+    voiceEnabled,
+    isVisionExercise,
+  ]);
+
+  useEffect(() => {
+    if (
+      phase !== 'DEMO' ||
+      !isVisionExercise ||
+      !voiceEnabled ||
+      paused ||
+      !isFocused
+    ) {
+      return;
+    }
+
+    let cancelled = false;
+    const cue = `Watch the ${exercise.exercise.name}. ${exercise.exercise.instructions}`;
+
+    speakCoachCueAndWait(cue, VISION_INTRO_MAX_SECONDS * 1000).then(
+      available => {
+        if (cancelled) return;
+
+        if (!available) {
+          setVoiceAvailable(false);
+          setVoiceEnabled(false);
+          return;
+        }
+
+        setPhase('ACTIVE');
+        setPhaseRemaining(0);
+      },
+    );
+
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    exercise.exercise.instructions,
+    exercise.exercise.name,
+    isFocused,
+    isVisionExercise,
+    paused,
+    phase,
     voiceEnabled,
   ]);
 
@@ -488,10 +539,18 @@ export function GuidedWorkoutRunner({
 
   function moveToNextExercise() {
     if (exerciseIndex < workout.exercises.length - 1) {
+      const nextExercise = workout.exercises[exerciseIndex + 1];
+      const nextUsesVision =
+        nextExercise.cameraSupported &&
+        (nextExercise.exercise.code === 'BODYWEIGHT_SQUAT' ||
+          nextExercise.exercise.code === 'BICEP_CURL');
+
       setExerciseIndex(value => value + 1);
       setSetNumber(1);
       setPhase('DEMO');
-      setPhaseRemaining(DEMONSTRATION_SECONDS);
+      setPhaseRemaining(
+        nextUsesVision ? VISION_INTRO_MAX_SECONDS : DEMONSTRATION_SECONDS,
+      );
       return;
     }
 
@@ -535,6 +594,20 @@ export function GuidedWorkoutRunner({
     if (phase === 'REST') return 'Recover';
     if (phase === 'COOLDOWN') return 'Session check';
     return exercise.exercise.name;
+  }
+
+  function skipWarmUp() {
+    stopCoachVoice().catch(() => undefined);
+    setPhase('DEMO');
+    setPhaseRemaining(
+      isVisionExercise ? VISION_INTRO_MAX_SECONDS : DEMONSTRATION_SECONDS,
+    );
+  }
+
+  function skipVisionIntroduction() {
+    stopCoachVoice().catch(() => undefined);
+    setPhase('ACTIVE');
+    setPhaseRemaining(0);
   }
 
   function toggleVoice() {
@@ -675,6 +748,12 @@ export function GuidedWorkoutRunner({
               Raise your temperature with light marching, arm circles and
               controlled mobility.
             </Text>
+            <PrimaryButton
+              label="Skip warm-up"
+              variant="secondary"
+              disabled={paused || savingExit}
+              onPress={skipWarmUp}
+            />
           </>
         ) : null}
 
@@ -691,7 +770,9 @@ export function GuidedWorkoutRunner({
               {exercise.exercise.instructions}
             </Text>
             <Text style={[styles.demoCountdown, { color: colors.primary }]}>
-              Starting in {phaseRemaining}s
+              {isVisionExercise
+                ? `Voice introduction · up to ${phaseRemaining}s`
+                : `Starting in ${phaseRemaining}s`}
             </Text>
             {isVisionExercise ? (
               <View style={styles.visionIntro}>
@@ -710,11 +791,21 @@ export function GuidedWorkoutRunner({
                 </View>
                 {!animationOnly ? (
                   <Text style={[styles.cameraNotice, { color: colors.muted }]}>
-                    After this 8-second preview, GymBro will open the camera,
-                    count complete reps and give live form corrections. You can
-                    switch cameras or return to the animation at any time.
+                    GymBro will open the camera as soon as the spoken guide
+                    finishes, never later than 10 seconds. You can skip the
+                    introduction, switch cameras or return to the animation.
                   </Text>
                 ) : null}
+                <PrimaryButton
+                  label={
+                    animationOnly
+                      ? 'Skip introduction'
+                      : 'Skip intro and open camera'
+                  }
+                  variant="secondary"
+                  disabled={paused || savingExit}
+                  onPress={skipVisionIntroduction}
+                />
               </View>
             ) : null}
           </>

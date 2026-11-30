@@ -41,6 +41,19 @@ type CameraPosition = 'front' | 'back';
 
 const FRAME_INTERVAL_MS = 500;
 
+function wait(milliseconds: number) {
+  return new Promise<void>(resolve => setTimeout(resolve, milliseconds));
+}
+
+function isCameraClosingError(error: unknown) {
+  const message = error instanceof Error ? error.message : String(error);
+  return (
+    message.includes('Camera is closed') ||
+    message.includes('capture/closed') ||
+    message.includes('session/closed')
+  );
+}
+
 const PHASE_LABELS = {
   STANDING: 'Standing',
   DESCENDING: 'Descending',
@@ -84,6 +97,8 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const preferAnimation = useVisionWorkoutStore(state => state.preferAnimation);
 
   const [cameraState, setCameraState] = useState<CameraState>('READY');
+  const [cameraInitialized, setCameraInitialized] = useState(false);
+  const [cameraSwitching, setCameraSwitching] = useState(false);
   const [analysisSessionId, setAnalysisSessionId] = useState<string>();
   const [latestFrame, setLatestFrame] = useState<VisionFrameResult>();
   const [pendingSummary, setPendingSummary] = useState<VisionSummary>();
@@ -92,6 +107,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const [startFailed, setStartFailed] = useState(false);
   const [allowCameraExit, setAllowCameraExit] = useState(false);
   const captureInFlight = useRef(false);
+  const photoCaptureInFlight = useRef(false);
+  const frameCaptureEnabled = useRef(false);
+  const cameraInitializedRef = useRef(false);
+  const cameraSwitchingRef = useRef(false);
+  const mountedRef = useRef(true);
   const permissionRequestStarted = useRef(false);
   const autoStartAttempted = useRef(false);
   const analysisSessionRef = useRef<string | undefined>(undefined);
@@ -134,30 +154,68 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   }, [permission]);
 
   useEffect(
-    () => () => {
-      stopCoachVoice().catch(() => undefined);
-      const sessionId = analysisSessionRef.current;
-      if (sessionId && !analysisFinishedRef.current) {
-        visionApi.cancelSession(exerciseCode, sessionId).catch(() => undefined);
-      }
+    () => {
+      mountedRef.current = true;
+
+      return () => {
+        mountedRef.current = false;
+        frameCaptureEnabled.current = false;
+        cameraInitializedRef.current = false;
+        stopCoachVoice().catch(() => undefined);
+        const sessionId = analysisSessionRef.current;
+        if (sessionId && !analysisFinishedRef.current) {
+          visionApi
+            .cancelSession(exerciseCode, sessionId)
+            .catch(() => undefined);
+        }
+      };
     },
     [exerciseCode],
   );
 
+  const waitForPhotoCapture = useCallback(async () => {
+    const deadline = Date.now() + 3_000;
+
+    while (photoCaptureInFlight.current && Date.now() < deadline) {
+      await wait(40);
+    }
+  }, []);
+
   const analyseNextFrame = useCallback(async () => {
-    if (!analysisSessionId || captureInFlight.current) return;
+    if (
+      !analysisSessionId ||
+      captureInFlight.current ||
+      !frameCaptureEnabled.current ||
+      !cameraInitializedRef.current ||
+      cameraSwitchingRef.current
+    ) {
+      return;
+    }
+
     captureInFlight.current = true;
 
     try {
-      const photo = await photoOutput.capturePhotoToFile(
-        { flashMode: 'off', enableShutterSound: false },
-        {},
-      );
+      let photo: Awaited<ReturnType<typeof photoOutput.capturePhotoToFile>>;
+
+      photoCaptureInFlight.current = true;
+      try {
+        photo = await photoOutput.capturePhotoToFile(
+          { flashMode: 'off', enableShutterSound: false },
+          {},
+        );
+      } finally {
+        photoCaptureInFlight.current = false;
+      }
+
+      if (!frameCaptureEnabled.current || !mountedRef.current) return;
+
       const result = await visionApi.analyseFrame(
         exerciseCode,
         analysisSessionId,
         photo.filePath,
       );
+      if (!frameCaptureEnabled.current || !mountedRef.current) return;
+
       setLatestFrame(result);
       setError(undefined);
 
@@ -194,6 +252,14 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         }
       }
     } catch (caught) {
+      if (
+        isCameraClosingError(caught) ||
+        !mountedRef.current ||
+        cameraSwitchingRef.current
+      ) {
+        return;
+      }
+
       setError(visionErrorMessage(caught));
       setCameraState('PAUSED');
     } finally {
@@ -208,15 +274,33 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   ]);
 
   useEffect(() => {
-    if (cameraState !== 'RUNNING' || !analysisSessionId) return;
+    if (
+      cameraState !== 'RUNNING' ||
+      !analysisSessionId ||
+      !cameraInitialized ||
+      cameraSwitching
+    ) {
+      return;
+    }
+
+    frameCaptureEnabled.current = true;
 
     analyseNextFrame().catch(() => undefined);
     const interval = setInterval(
       () => analyseNextFrame().catch(() => undefined),
       FRAME_INTERVAL_MS,
     );
-    return () => clearInterval(interval);
-  }, [analyseNextFrame, analysisSessionId, cameraState]);
+    return () => {
+      frameCaptureEnabled.current = false;
+      clearInterval(interval);
+    };
+  }, [
+    analyseNextFrame,
+    analysisSessionId,
+    cameraInitialized,
+    cameraState,
+    cameraSwitching,
+  ]);
 
   const hasUncommittedResult = Boolean(analysisSessionId || pendingSummary);
   usePreventRemove(
@@ -231,6 +315,8 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
             text: 'End camera set',
             style: 'destructive',
             onPress: async () => {
+              frameCaptureEnabled.current = false;
+              await waitForPhotoCapture();
               analysisFinishedRef.current = true;
               preferAnimation(workoutSessionId);
               saveCameraProgress(
@@ -286,6 +372,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
             ? 'Keep one full arm and the same-side hip visible.'
             : 'Step back until your shoulders, hips, knees and ankles are visible.',
       });
+      frameCaptureEnabled.current = true;
       setCameraState('RUNNING');
       speakCoachCue(
         `Camera coaching started. Complete ${cameraTargetRepetitions} controlled ${
@@ -302,6 +389,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     if (
       !permission.hasPermission ||
       !device ||
+      !cameraInitialized ||
       cameraState !== 'READY' ||
       autoStartAttempted.current
     ) {
@@ -310,9 +398,17 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
     autoStartAttempted.current = true;
     startTracking().catch(() => undefined);
-  }, [cameraState, device, permission.hasPermission, startTracking]);
+  }, [
+    cameraInitialized,
+    cameraState,
+    device,
+    permission.hasPermission,
+    startTracking,
+  ]);
 
-  function useAnimationInstead() {
+  async function useAnimationInstead() {
+    frameCaptureEnabled.current = false;
+    await waitForPhotoCapture();
     stopCoachVoice().catch(() => undefined);
     analysisFinishedRef.current = true;
     preferAnimation(workoutSessionId);
@@ -336,8 +432,15 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     requestAnimationFrame(() => navigation.goBack());
   }
 
-  function flipCamera() {
-    if (!frontDevice || !backDevice) return;
+  async function flipCamera() {
+    if (!frontDevice || !backDevice || cameraSwitchingRef.current) return;
+
+    cameraSwitchingRef.current = true;
+    setCameraSwitching(true);
+    frameCaptureEnabled.current = false;
+    await waitForPhotoCapture();
+    cameraInitializedRef.current = false;
+    setCameraInitialized(false);
     setCameraPosition(current => (current === 'back' ? 'front' : 'back'));
   }
 
@@ -354,9 +457,12 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
           targetRepetitions - repetitions === 1 ? 'rep' : 'reps'
         } before finishing this set.`,
       );
+      frameCaptureEnabled.current = true;
       return;
     }
 
+    frameCaptureEnabled.current = false;
+    await waitForPhotoCapture();
     setCameraState('SAVING');
     setError(undefined);
 
@@ -531,7 +637,28 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         {cameraState !== 'COMPLETE' ? (
           <Camera
             device={device}
-            isActive={cameraState === 'RUNNING' || cameraState === 'PAUSED'}
+            isActive
+            onError={cameraError => {
+              if (
+                cameraSwitchingRef.current ||
+                isCameraClosingError(cameraError)
+              ) {
+                return;
+              }
+
+              setError(
+                'The phone camera became unavailable. Pause, then try resuming or continue with the animation.',
+              );
+              setCameraState('PAUSED');
+            }}
+            onStarted={() => {
+              cameraInitializedRef.current = true;
+              cameraSwitchingRef.current = false;
+              frameCaptureEnabled.current = true;
+              setCameraInitialized(true);
+              setCameraSwitching(false);
+              setError(undefined);
+            }}
             outputs={[photoOutput]}
             resizeMode="cover"
             style={StyleSheet.absoluteFill}
@@ -580,7 +707,8 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
                   cameraPosition === 'back' ? 'front' : 'rear'
                 } camera`}
                 accessibilityRole="button"
-                onPress={flipCamera}
+                disabled={cameraSwitching}
+                onPress={() => flipCamera().catch(() => undefined)}
                 style={styles.flipButton}
               >
                 <AppIcon name="cameraRotate" color="#FFFFFF" size={18} />
@@ -689,11 +817,15 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
             <PrimaryButton
               label={cameraState === 'PAUSED' ? 'Resume' : 'Pause'}
               variant="secondary"
-              onPress={() =>
-                setCameraState(value =>
-                  value === 'RUNNING' ? 'PAUSED' : 'RUNNING',
-                )
-              }
+              onPress={() => {
+                if (cameraState === 'PAUSED') {
+                  frameCaptureEnabled.current = true;
+                  setCameraState('RUNNING');
+                } else {
+                  frameCaptureEnabled.current = false;
+                  setCameraState('PAUSED');
+                }
+              }}
             />
             <PrimaryButton label="Finish set" onPress={finishAndSave} />
           </View>

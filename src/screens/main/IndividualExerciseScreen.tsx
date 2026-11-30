@@ -309,7 +309,7 @@ export function IndividualExerciseScreen({ navigation, route }: Props) {
       </View>
 
       {exercise.cameraSupported ? (
-        <StatusNotice message="GymBro will show an 8-second demonstration, then open Vision Coach automatically. You can continue with the animation if camera coaching is unavailable." />
+        <StatusNotice message="GymBro opens Vision Coach when the spoken demonstration finishes, within 10 seconds. You can skip the introduction or continue with the animation if camera coaching is unavailable." />
       ) : null}
       <StatusNotice message={error} tone="error" />
       <PrimaryButton
