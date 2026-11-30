@@ -28,6 +28,7 @@ import {
 } from '../../features/workout/voiceCoach';
 import { PoseSkeletonOverlay } from '../../features/workout/PoseSkeletonOverlay';
 import { useKeepAwake } from '../../features/workout/useKeepAwake';
+import { formatTimer } from '../../features/workout/workoutTiming';
 import type { MainStackParamList } from '../../navigation/types';
 import { apiErrorMessage } from '../../services/http';
 import { visionApi, visionErrorMessage } from '../../services/visionApi';
@@ -41,6 +42,7 @@ type CameraState = 'READY' | 'RUNNING' | 'PAUSED' | 'SAVING' | 'COMPLETE';
 type CameraPosition = 'front' | 'back';
 
 const FRAME_INTERVAL_MS = 180;
+const CAMERA_START_TIMEOUT_MS = 12_000;
 
 function wait(milliseconds: number) {
   return new Promise<void>(resolve => setTimeout(resolve, milliseconds));
@@ -98,7 +100,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const preferAnimation = useVisionWorkoutStore(state => state.preferAnimation);
 
   const [cameraState, setCameraState] = useState<CameraState>('READY');
+  const [elapsedSeconds, setElapsedSeconds] = useState(
+    route.params.elapsedSecondsAtOpen,
+  );
   const [cameraInitialized, setCameraInitialized] = useState(false);
+  const [cameraRestartKey, setCameraRestartKey] = useState(0);
   const [cameraSwitching, setCameraSwitching] = useState(false);
   const [analysisSessionId, setAnalysisSessionId] = useState<string>();
   const [latestFrame, setLatestFrame] = useState<VisionFrameResult>();
@@ -148,6 +154,15 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   useEffect(() => {
     analysisSessionRef.current = analysisSessionId;
   }, [analysisSessionId]);
+
+  useEffect(() => {
+    const timer = setInterval(
+      () => setElapsedSeconds(current => current + 1),
+      1000,
+    );
+
+    return () => clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     if (
@@ -422,6 +437,51 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     startTracking,
   ]);
 
+  useEffect(() => {
+    if (
+      !permission.hasPermission ||
+      !device ||
+      cameraInitialized ||
+      cameraState !== 'READY' ||
+      startFailed
+    ) {
+      return;
+    }
+
+    const timeout = setTimeout(() => {
+      if (!mountedRef.current || cameraInitializedRef.current) return;
+
+      setError(
+        'The phone camera did not finish starting. Close any other app using the camera, then try again or continue with the animation.',
+      );
+      setStartFailed(true);
+    }, CAMERA_START_TIMEOUT_MS);
+
+    return () => clearTimeout(timeout);
+  }, [
+    cameraInitialized,
+    cameraState,
+    device,
+    permission.hasPermission,
+    startFailed,
+  ]);
+
+  const retryCameraCoach = useCallback(async () => {
+    setError(undefined);
+    setStartFailed(false);
+    autoStartAttempted.current = false;
+
+    if (cameraInitializedRef.current) {
+      await startTracking();
+      return;
+    }
+
+    frameCaptureEnabled.current = false;
+    await waitForPhotoCapture();
+    setCameraInitialized(false);
+    setCameraRestartKey(current => current + 1);
+  }, [startTracking, waitForPhotoCapture]);
+
   async function useAnimationInstead() {
     frameCaptureEnabled.current = false;
     await waitForPhotoCapture();
@@ -670,9 +730,32 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         </View>
       </View>
 
+      <View
+        style={[
+          styles.elapsedCard,
+          {
+            backgroundColor: colors.surface,
+            borderColor: colors.border,
+          },
+        ]}
+      >
+        <View>
+          <Text style={[styles.elapsedLabel, { color: colors.muted }]}>
+            TOTAL ELAPSED
+          </Text>
+          <Text style={[styles.elapsedHint, { color: colors.muted }]}>
+            Current exercise session
+          </Text>
+        </View>
+        <Text style={[styles.elapsedValue, { color: colors.primary }]}>
+          {formatTimer(elapsedSeconds)}
+        </Text>
+      </View>
+
       <View style={styles.cameraFrame}>
         {cameraState !== 'COMPLETE' ? (
           <Camera
+            key={`${device.id}:${cameraRestartKey}`}
             device={device}
             isActive
             mirrorMode={cameraPosition === 'front' ? 'on' : 'off'}
@@ -695,6 +778,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
               frameCaptureEnabled.current = true;
               setCameraInitialized(true);
               setCameraSwitching(false);
+              setStartFailed(false);
               setError(undefined);
             }}
             outputs={[photoOutput]}
@@ -842,7 +926,10 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       ) : null}
       {cameraState === 'READY' && startFailed ? (
         <View style={styles.controlStack}>
-          <PrimaryButton label="Try camera again" onPress={startTracking} />
+          <PrimaryButton
+            label="Try camera again"
+            onPress={() => retryCameraCoach().catch(() => undefined)}
+          />
           <PrimaryButton
             label="Use animation instead"
             variant="secondary"
@@ -914,6 +1001,30 @@ const styles = StyleSheet.create({
   title: { fontFamily: fonts.displaySemibold, fontSize: 24 },
   setBadge: { borderRadius: 18, paddingHorizontal: 12, paddingVertical: 8 },
   setBadgeText: { fontFamily: fonts.body, fontSize: 11, fontWeight: '900' },
+  elapsedCard: {
+    alignItems: 'center',
+    borderRadius: 16,
+    borderWidth: 1,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    paddingHorizontal: 15,
+    paddingVertical: 10,
+  },
+  elapsedLabel: {
+    fontFamily: fonts.body,
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 1,
+  },
+  elapsedHint: {
+    fontFamily: fonts.body,
+    fontSize: 11,
+    marginTop: 2,
+  },
+  elapsedValue: {
+    fontFamily: fonts.display,
+    fontSize: 26,
+  },
   cameraFrame: {
     alignSelf: 'center',
     aspectRatio: 3 / 4,

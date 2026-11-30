@@ -31,6 +31,7 @@ export type MainStackParamList = {
     exerciseName: string;
     targetRepetitions: number;
     initialRepetitions?: number;
+    elapsedSecondsAtOpen: number;
     setNumber: number;
     resultKey: string;
   };

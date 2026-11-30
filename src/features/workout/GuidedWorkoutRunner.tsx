@@ -158,14 +158,16 @@ export function GuidedWorkoutRunner({
   );
 
   useEffect(() => {
-    if (paused) return;
+    // Stop counting immediately while complete, save or end is in progress.
+    // Timing resumes automatically if the request fails and loading clears.
+    if (paused || loading) return;
 
     const timer = setInterval(
       () => setElapsedSeconds(value => value + 1),
       1000,
     );
     return () => clearInterval(timer);
-  }, [paused]);
+  }, [loading, paused]);
 
   useEffect(() => {
     if (paused || phase === 'ACTIVE' || phase === 'COOLDOWN') return;
@@ -228,6 +230,7 @@ export function GuidedWorkoutRunner({
       exerciseName: exercise.exercise.name,
       targetRepetitions: exercise.targetRepetitions,
       initialRepetitions: 0,
+      elapsedSecondsAtOpen: elapsedSeconds,
       setNumber,
       resultKey: visionResultKey,
     });
@@ -237,6 +240,7 @@ export function GuidedWorkoutRunner({
     exercise.exercise.id,
     exercise.exercise.name,
     exercise.targetRepetitions,
+    elapsedSeconds,
     isFocused,
     isVisionExercise,
     navigation,
@@ -532,6 +536,7 @@ export function GuidedWorkoutRunner({
       exerciseName: exercise.exercise.name,
       targetRepetitions: exercise.targetRepetitions,
       initialRepetitions: completedRepetitions,
+      elapsedSecondsAtOpen: elapsedSeconds,
       setNumber,
       resultKey: visionResultKey,
     });

@@ -29,6 +29,7 @@ export const visionApi = {
     const response = await visionClient.post<VisionSession>(
       `/api/v1/${exercisePath(exerciseCode)}/sessions`,
       { target_repetitions: targetRepetitions },
+      { timeout: 12_000 },
     );
     return response.data;
   },
