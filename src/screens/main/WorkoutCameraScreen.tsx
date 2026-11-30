@@ -78,7 +78,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const { colors } = useTheme();
   const frontDevice = useCameraDevice('front');
   const backDevice = useCameraDevice('back');
-  const [cameraPosition, setCameraPosition] = useState<CameraPosition>('back');
+  const [cameraPosition, setCameraPosition] = useState<CameraPosition>('front');
   const device =
     cameraPosition === 'front'
       ? frontDevice ?? backDevice
@@ -676,7 +676,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
 
         {cameraState !== 'COMPLETE' ? (
           <>
-            {latestFrame?.pose_detected && latestFrame.landmarks?.length ? (
+            {latestFrame?.landmarks?.length ? (
               <PoseSkeletonOverlay
                 landmarks={latestFrame.landmarks}
                 mirrored={cameraPosition === 'front'}
@@ -746,7 +746,9 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
                   ? latestFrame?.elbow_angle
                   : latestFrame?.knee_angle
                 )?.toFixed(0)}°`
-              : '—'}
+              : exerciseCode === 'BICEP_CURL'
+              ? 'Align arm'
+              : 'Align body'}
           </Text>
         </View>
         <View style={[styles.metric, { backgroundColor: colors.surface }]}>
