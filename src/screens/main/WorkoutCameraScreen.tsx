@@ -98,6 +98,9 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     state => state.saveCameraProgress,
   );
   const preferAnimation = useVisionWorkoutStore(state => state.preferAnimation);
+  const setWorkoutTimerPaused = useVisionWorkoutStore(
+    state => state.setWorkoutTimerPaused,
+  );
 
   const [cameraState, setCameraState] = useState<CameraState>('READY');
   const [elapsedSeconds, setElapsedSeconds] = useState(
@@ -156,13 +159,26 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   }, [analysisSessionId]);
 
   useEffect(() => {
+    if (cameraState !== 'RUNNING') return;
+
     const timer = setInterval(
       () => setElapsedSeconds(current => current + 1),
       1000,
     );
 
     return () => clearInterval(timer);
-  }, []);
+  }, [cameraState]);
+
+  useEffect(() => {
+    setWorkoutTimerPaused(
+      workoutSessionId,
+      cameraState === 'PAUSED' ||
+        cameraState === 'SAVING' ||
+        cameraState === 'COMPLETE',
+    );
+
+    return () => setWorkoutTimerPaused(workoutSessionId, false);
+  }, [cameraState, setWorkoutTimerPaused, workoutSessionId]);
 
   useEffect(() => {
     if (
@@ -290,6 +306,9 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         return;
       }
 
+      // Do not leave an old skeleton frozen over the preview after a failed
+      // frame. The overlay resumes from fresh landmarks when tracking resumes.
+      setLatestFrame(undefined);
       setError(visionErrorMessage(caught));
       setCameraState('PAUSED');
     } finally {

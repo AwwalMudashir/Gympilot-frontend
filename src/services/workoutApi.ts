@@ -99,20 +99,25 @@ export const workoutApi = {
   async completeSession(
     sessionId: string,
     results: ExerciseCompletion[],
+    elapsedSeconds: number,
     difficultyRating: DifficultyRating = 'MODERATE',
   ) {
     return dataOf(
       await apiClient.patch<ApiEnvelope<WorkoutSession>>(
         `/workouts/sessions/${sessionId}/complete`,
-        { difficultyRating, results },
+        { difficultyRating, elapsedSeconds, results },
       ),
     );
   },
-  async skipSession(sessionId: string, notes = 'Skipped by user') {
+  async skipSession(
+    sessionId: string,
+    elapsedSeconds: number,
+    notes = 'Skipped by user',
+  ) {
     return dataOf(
       await apiClient.patch<ApiEnvelope<WorkoutSession>>(
         `/workouts/sessions/${sessionId}/skip`,
-        { notes },
+        { notes, elapsedSeconds },
       ),
     );
   },

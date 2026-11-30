@@ -6,17 +6,20 @@ type VisionWorkoutState = {
   completedSets: Record<string, CompletedVisionSet>;
   animationOnlySessions: Record<string, true>;
   cameraProgress: Record<string, number>;
+  pausedTimers: Record<string, true>;
   publish: (result: CompletedVisionSet) => void;
   clear: (resultKey: string) => void;
   preferAnimation: (workoutSessionId: string) => void;
   allowCamera: (workoutSessionId: string) => void;
   saveCameraProgress: (resultKey: string, repetitions: number) => void;
+  setWorkoutTimerPaused: (workoutSessionId: string, paused: boolean) => void;
 };
 
 export const useVisionWorkoutStore = create<VisionWorkoutState>(set => ({
   completedSets: {},
   animationOnlySessions: {},
   cameraProgress: {},
+  pausedTimers: {},
   publish: result =>
     set(state => ({
       completedSets: {
@@ -55,4 +58,11 @@ export const useVisionWorkoutStore = create<VisionWorkoutState>(set => ({
         ),
       },
     })),
+  setWorkoutTimerPaused: (workoutSessionId, paused) =>
+    set(state => {
+      const pausedTimers = { ...state.pausedTimers };
+      if (paused) pausedTimers[workoutSessionId] = true;
+      else delete pausedTimers[workoutSessionId];
+      return { pausedTimers };
+    }),
 }));

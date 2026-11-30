@@ -15,6 +15,7 @@ type CheckpointPosition = {
   setNumber: number;
   phase: WorkoutPhase;
   phaseRemaining: number;
+  elapsedSeconds: number;
 };
 
 export function restoredWorkoutProgress(
@@ -65,6 +66,7 @@ export function createWorkoutCheckpoint(
     currentSetNumber: Math.max(1, Number(position.setNumber) || 1),
     currentPhase: position.phase || 'WARM_UP',
     phaseRemainingSeconds: Math.max(0, Number(position.phaseRemaining) || 0),
+    elapsedSeconds: Math.max(0, Number(position.elapsedSeconds) || 0),
     results,
   };
 }

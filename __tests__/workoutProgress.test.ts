@@ -48,6 +48,7 @@ describe('workout progress checkpoints', () => {
         setNumber: 2,
         phase: 'REST',
         phaseRemaining: 30,
+        elapsedSeconds: 95,
       },
     );
 
@@ -56,6 +57,7 @@ describe('workout progress checkpoints', () => {
       currentSetNumber: 2,
       currentPhase: 'REST',
       phaseRemainingSeconds: 30,
+      elapsedSeconds: 95,
       results: [
         {
           exerciseId: 'exercise-1',
@@ -106,6 +108,7 @@ describe('workout progress checkpoints', () => {
           setNumber: 1,
           phase: 'ACTIVE',
           phaseRemaining: 0,
+          elapsedSeconds: 0,
         },
       ),
     ).toThrow('exercise ID is missing');

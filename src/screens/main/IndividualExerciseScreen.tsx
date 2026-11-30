@@ -163,13 +163,18 @@ export function IndividualExerciseScreen({ navigation, route }: Props) {
     }
   }
 
-  async function complete(results: ExerciseCompletion[]) {
+  async function complete(
+    results: ExerciseCompletion[],
+    elapsedSeconds: number,
+  ) {
     if (!session) return;
     setLoading(true);
     setError(undefined);
 
     try {
-      setSession(await workoutApi.completeSession(session.id, results));
+      setSession(
+        await workoutApi.completeSession(session.id, results, elapsedSeconds),
+      );
     } catch (caught) {
       const message = apiErrorMessage(caught);
       setError(message);
@@ -184,7 +189,7 @@ export function IndividualExerciseScreen({ navigation, route }: Props) {
     setSession(await workoutApi.pauseSession(session.id, checkpoint));
   }
 
-  function endEarly() {
+  function endEarly(elapsedSeconds: number) {
     if (!session) return;
     Alert.alert(
       'End this exercise?',
@@ -200,6 +205,7 @@ export function IndividualExerciseScreen({ navigation, route }: Props) {
               setSession(
                 await workoutApi.skipSession(
                   session.id,
+                  elapsedSeconds,
                   'Individual exercise ended early',
                 ),
               );
@@ -309,7 +315,7 @@ export function IndividualExerciseScreen({ navigation, route }: Props) {
       </View>
 
       {exercise.cameraSupported ? (
-        <StatusNotice message="GymBro opens Vision Coach when the spoken demonstration finishes, within 10 seconds. You can skip the introduction or continue with the animation if camera coaching is unavailable." />
+        <StatusNotice message="GymBro opens Vision Coach after the 15-second spoken demonstration. You can skip the introduction or continue with the animation if camera coaching is unavailable." />
       ) : null}
       <StatusNotice message={error} tone="error" />
       <PrimaryButton

@@ -182,7 +182,7 @@ export function WorkoutDetailScreen({ route }: Props) {
     ]);
   }
 
-  function skipInProgressWorkout() {
+  function skipInProgressWorkout(elapsedSeconds = session?.elapsedSeconds ?? 0) {
     if (!session) return;
 
     Alert.alert(
@@ -195,7 +195,7 @@ export function WorkoutDetailScreen({ route }: Props) {
           style: 'destructive',
           onPress: () =>
             runAction(
-              () => workoutApi.skipSession(session.id),
+              () => workoutApi.skipSession(session.id, elapsedSeconds),
               'Workout marked as skipped.',
             ),
         },
@@ -237,14 +237,19 @@ export function WorkoutDetailScreen({ route }: Props) {
         workout={workout}
         session={session}
         loading={actionLoading}
-        onComplete={(results: ExerciseCompletion[]) =>
+        onComplete={(results: ExerciseCompletion[], elapsedSeconds: number) =>
           runAction(
-            () => workoutApi.completeSession(session.id, results),
+            () =>
+              workoutApi.completeSession(
+                session.id,
+                results,
+                elapsedSeconds,
+              ),
             'Great work — this session is now in your history.',
           )
         }
         onSaveAndExit={saveProgressAndExit}
-        onSkip={skipInProgressWorkout}
+        onSkip={elapsedSeconds => skipInProgressWorkout(elapsedSeconds)}
       />
     );
   }
@@ -386,7 +391,7 @@ export function WorkoutDetailScreen({ route }: Props) {
             <Pressable
               accessibilityRole="button"
               disabled={!scheduledToday || actionLoading}
-              onPress={skipInProgressWorkout}
+              onPress={() => skipInProgressWorkout()}
               style={({ pressed }) => [
                 styles.secondaryAction,
                 {

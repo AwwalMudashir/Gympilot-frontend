@@ -84,6 +84,7 @@ export type WorkoutProgressCheckpoint = {
   currentSetNumber: number;
   currentPhase: WorkoutPhase;
   phaseRemainingSeconds: number;
+  elapsedSeconds: number;
   results: ExerciseCompletion[];
 };
 export type WorkoutSession = {

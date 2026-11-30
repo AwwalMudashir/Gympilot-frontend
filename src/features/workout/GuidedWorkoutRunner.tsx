@@ -55,22 +55,17 @@ type Props = {
   workout: WorkoutDay;
   session: WorkoutSession;
   loading: boolean;
-  onComplete: (results: ExerciseCompletion[]) => Promise<void>;
+  onComplete: (
+    results: ExerciseCompletion[],
+    elapsedSeconds: number,
+  ) => Promise<void>;
   onSaveAndExit: (checkpoint: WorkoutProgressCheckpoint) => Promise<void>;
-  onSkip: () => void;
+  onSkip: (elapsedSeconds: number) => void;
 };
 
 const DEMONSTRATION_SECONDS = 8;
-const VISION_INTRO_MAX_SECONDS = 10;
+const VISION_INTRO_SECONDS = 15;
 const COUNTDOWN_SECONDS = 3;
-
-function secondsSince(value?: string) {
-  if (!value) return 0;
-  const startedAt = new Date(value).getTime();
-  if (Number.isNaN(startedAt)) return 0;
-
-  return Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-}
 
 export function GuidedWorkoutRunner({
   workout,
@@ -85,8 +80,9 @@ export function GuidedWorkoutRunner({
   const navigation =
     useNavigation<NativeStackNavigationProp<MainStackParamList>>();
   const isFocused = useIsFocused();
-  const initialElapsed =
-    (session.elapsedSeconds ?? 0) + secondsSince(session.activeSince);
+  // activeSince is status metadata. Wall-clock time outside the app must not
+  // become active exercise time when an unfinished session is reopened.
+  const initialElapsed = Math.max(0, session.elapsedSeconds ?? 0);
   const initialExerciseIndex = Math.min(
     Math.max(0, session.currentExerciseIndex ?? 0),
     workout.exercises.length - 1,
@@ -134,6 +130,9 @@ export function GuidedWorkoutRunner({
   const saveCameraProgress = useVisionWorkoutStore(
     state => state.saveCameraProgress,
   );
+  const cameraTimerPaused = useVisionWorkoutStore(
+    state => state.pausedTimers[session.id] ?? false,
+  );
   const visionExerciseCode =
     exercise.exercise.code === 'BODYWEIGHT_SQUAT' ||
     exercise.exercise.code === 'BICEP_CURL'
@@ -160,14 +159,14 @@ export function GuidedWorkoutRunner({
   useEffect(() => {
     // Stop counting immediately while complete, save or end is in progress.
     // Timing resumes automatically if the request fails and loading clears.
-    if (paused || loading) return;
+    if (paused || loading || cameraTimerPaused) return;
 
     const timer = setInterval(
       () => setElapsedSeconds(value => value + 1),
       1000,
     );
     return () => clearInterval(timer);
-  }, [loading, paused]);
+  }, [cameraTimerPaused, loading, paused]);
 
   useEffect(() => {
     if (paused || phase === 'ACTIVE' || phase === 'COOLDOWN') return;
@@ -182,12 +181,12 @@ export function GuidedWorkoutRunner({
         setPhase('DEMO');
         setPhaseRemaining(
           isVisionExercise
-            ? VISION_INTRO_MAX_SECONDS
+            ? VISION_INTRO_SECONDS
             : DEMONSTRATION_SECONDS,
         );
       } else if (phase === 'DEMO' && isVisionExercise) {
-        // The vision introduction normally advances when its spoken guidance
-        // finishes. This is only the ten-second safety fallback.
+        // Keep the illustration visible for fifteen seconds before opening
+        // camera coaching automatically.
         setPhase('ACTIVE');
         setPhaseRemaining(0);
       } else if (phase === 'DEMO') {
@@ -198,7 +197,7 @@ export function GuidedWorkoutRunner({
         setPhaseRemaining(0);
       } else if (phase === 'REST' && isVisionExercise) {
         setPhase('DEMO');
-        setPhaseRemaining(VISION_INTRO_MAX_SECONDS);
+        setPhaseRemaining(VISION_INTRO_SECONDS);
       } else if (phase === 'REST') {
         setPhase('COUNTDOWN');
         setPhaseRemaining(COUNTDOWN_SECONDS);
@@ -313,7 +312,7 @@ export function GuidedWorkoutRunner({
     let cancelled = false;
     const cue = `Watch the ${exercise.exercise.name}. ${exercise.exercise.instructions}`;
 
-    speakCoachCueAndWait(cue, VISION_INTRO_MAX_SECONDS * 1000).then(
+    speakCoachCueAndWait(cue, VISION_INTRO_SECONDS * 1000).then(
       available => {
         if (cancelled) return;
 
@@ -323,8 +322,8 @@ export function GuidedWorkoutRunner({
           return;
         }
 
-        setPhase('ACTIVE');
-        setPhaseRemaining(0);
+        // Keep the demonstration visible for the full 15 seconds. The phase
+        // countdown opens the camera; this promise only tracks voice support.
       },
     );
 
@@ -412,8 +411,17 @@ export function GuidedWorkoutRunner({
         setNumber,
         phase,
         phaseRemaining,
+        elapsedSeconds,
       }),
-    [exerciseIndex, phase, phaseRemaining, progress, setNumber, workout],
+    [
+      elapsedSeconds,
+      exerciseIndex,
+      phase,
+      phaseRemaining,
+      progress,
+      setNumber,
+      workout,
+    ],
   );
   const completionResults: ExerciseCompletion[] = checkpoint.results;
 
@@ -554,7 +562,7 @@ export function GuidedWorkoutRunner({
       setSetNumber(1);
       setPhase('DEMO');
       setPhaseRemaining(
-        nextUsesVision ? VISION_INTRO_MAX_SECONDS : DEMONSTRATION_SECONDS,
+        nextUsesVision ? VISION_INTRO_SECONDS : DEMONSTRATION_SECONDS,
       );
       return;
     }
@@ -605,7 +613,7 @@ export function GuidedWorkoutRunner({
     stopCoachVoice().catch(() => undefined);
     setPhase('DEMO');
     setPhaseRemaining(
-      isVisionExercise ? VISION_INTRO_MAX_SECONDS : DEMONSTRATION_SECONDS,
+      isVisionExercise ? VISION_INTRO_SECONDS : DEMONSTRATION_SECONDS,
     );
   }
 
@@ -797,8 +805,8 @@ export function GuidedWorkoutRunner({
                 {!animationOnly ? (
                   <Text style={[styles.cameraNotice, { color: colors.muted }]}>
                     GymBro will open the camera as soon as the spoken guide
-                    finishes, never later than 10 seconds. You can skip the
-                    introduction, switch cameras or return to the animation.
+                    finishes. The camera opens after 15 seconds. You can skip
+                    the introduction, switch cameras or return to the animation.
                   </Text>
                 ) : null}
                 <PrimaryButton
@@ -915,7 +923,7 @@ export function GuidedWorkoutRunner({
               }
               disabled={completionRemaining > 0}
               loading={loading}
-              onPress={() => onComplete(completionResults)}
+              onPress={() => onComplete(completionResults, elapsedSeconds)}
             />
           </>
         ) : null}
@@ -960,7 +968,7 @@ export function GuidedWorkoutRunner({
       <Pressable
         accessibilityRole="button"
         disabled={loading || savingExit}
-        onPress={onSkip}
+        onPress={() => onSkip(elapsedSeconds)}
         style={({ pressed }) => [
           styles.endAction,
           {
