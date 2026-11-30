@@ -30,10 +30,8 @@ const MINIMUM_VISIBILITY = 0.35;
 
 export function PoseSkeletonOverlay({
   landmarks,
-  mirrored,
 }: {
   landmarks?: PoseLandmarkPoint[];
-  mirrored?: boolean;
 }) {
   if (!landmarks?.length) return null;
 
@@ -42,9 +40,6 @@ export function PoseSkeletonOverlay({
       .filter(point => point.visibility >= MINIMUM_VISIBILITY)
       .map(point => [point.name, point]),
   );
-  const displayX = (point: PoseLandmarkPoint) =>
-    mirrored ? 1 - point.x : point.x;
-
   return (
     <Svg
       pointerEvents="none"
@@ -63,8 +58,8 @@ export function PoseSkeletonOverlay({
             stroke="#C9F26B"
             strokeLinecap="round"
             strokeWidth={0.009}
-            x1={displayX(from)}
-            x2={displayX(to)}
+            x1={from.x}
+            x2={to.x}
             y1={from.y}
             y2={to.y}
           />
@@ -74,7 +69,7 @@ export function PoseSkeletonOverlay({
       {[...visiblePoints.values()].map(point => (
         <Circle
           key={point.name}
-          cx={displayX(point)}
+          cx={point.x}
           cy={point.y}
           fill="#3FA36C"
           r={0.014}

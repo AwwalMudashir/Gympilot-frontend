@@ -1,4 +1,4 @@
 export const environment = {
   apiBaseUrl: 'https://gympilot-backend-zjzy.onrender.com/api',
-  visionBaseUrl: 'https://gympilot-cv.onrender.com',
+  visionBaseUrl: 'http://192.168.100.87:8000',
 } as const;

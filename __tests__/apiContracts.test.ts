@@ -12,10 +12,10 @@ import { environment } from '../src/config/environment';
 import { apiErrorMessage, dataOf } from '../src/services/http';
 
 describe('API contract helpers', () => {
-  test('targets the hosted GymBro services without a USB tunnel', () => {
+  test('targets the hosted API and local vision service', () => {
     expect(environment).toEqual({
       apiBaseUrl: 'https://gympilot-backend-zjzy.onrender.com/api',
-      visionBaseUrl: 'https://gympilot-cv.onrender.com',
+      visionBaseUrl: 'http://192.168.100.87:8000',
     });
   });
 

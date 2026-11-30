@@ -23,6 +23,7 @@ import { Screen } from '../../components/Screen';
 import { StatusNotice } from '../../components/StatusNotice';
 import {
   speakCoachCue,
+  speakCoachCueAndWait,
   stopCoachVoice,
 } from '../../features/workout/voiceCoach';
 import { PoseSkeletonOverlay } from '../../features/workout/PoseSkeletonOverlay';
@@ -39,7 +40,7 @@ type Props = NativeStackScreenProps<MainStackParamList, 'WorkoutCamera'>;
 type CameraState = 'READY' | 'RUNNING' | 'PAUSED' | 'SAVING' | 'COMPLETE';
 type CameraPosition = 'front' | 'back';
 
-const FRAME_INTERVAL_MS = 500;
+const FRAME_INTERVAL_MS = 180;
 
 function wait(milliseconds: number) {
   return new Promise<void>(resolve => setTimeout(resolve, milliseconds));
@@ -87,7 +88,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const photoOutput = usePhotoOutput({
     targetResolution: CommonResolutions.VGA_4_3,
     containerFormat: 'jpeg',
-    quality: 0.72,
+    quality: 0.55,
     qualityPrioritization: 'speed',
   });
   const publishResult = useVisionWorkoutStore(state => state.publish);
@@ -120,6 +121,14 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const spokenFlags = useRef(new Set<string>());
   const lastSpokenGuidance = useRef<string | undefined>(undefined);
   const calibrationSpoken = useRef(false);
+  const autoFinishStarted = useRef(false);
+  const completionNavigationStarted = useRef(false);
+  const finishAndSaveRef = useRef<
+    (
+      frameResult?: VisionFrameResult,
+      automatic?: boolean,
+    ) => Promise<void>
+  >(async () => undefined);
 
   const {
     workoutSessionId,
@@ -225,7 +234,13 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       }
 
       if (initialRepetitions + result.repetitions >= targetRepetitions) {
-        setCameraState('PAUSED');
+        if (!autoFinishStarted.current) {
+          autoFinishStarted.current = true;
+          frameCaptureEnabled.current = false;
+          setCameraState('PAUSED');
+          finishAndSaveRef.current(result, true).catch(() => undefined);
+        }
+        return;
       }
 
       if (!result.pose_detected || !calibrated) {
@@ -358,6 +373,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       spokenFlags.current.clear();
       lastSpokenGuidance.current = undefined;
       calibrationSpoken.current = false;
+      autoFinishStarted.current = false;
       setAnalysisSessionId(session.session_id);
       setLatestFrame({
         session_id: session.session_id,
@@ -444,8 +460,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     setCameraPosition(current => (current === 'back' ? 'front' : 'back'));
   }
 
-  async function finishAndSave() {
-    const cameraRepetitions = latestFrame?.repetitions ?? 0;
+  async function finishAndSave(
+    frameResult: VisionFrameResult | undefined = latestFrame,
+    automatic = false,
+  ) {
+    const cameraRepetitions = frameResult?.repetitions ?? 0;
     const repetitions = Math.min(
       targetRepetitions,
       initialRepetitions + cameraRepetitions,
@@ -458,6 +477,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         } before finishing this set.`,
       );
       frameCaptureEnabled.current = true;
+      autoFinishStarted.current = false;
       return;
     }
 
@@ -465,6 +485,12 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     await waitForPhotoCapture();
     setCameraState('SAVING');
     setError(undefined);
+
+    if (automatic) {
+      speakCoachCue('Target reached. Saving your completed set.').catch(
+        () => undefined,
+      );
+    }
 
     let summary = pendingSummary;
     if (!summary) {
@@ -522,16 +548,27 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       setSavedSummary(summary);
       setPendingSummary(undefined);
       setCameraState('COMPLETE');
-      speakCoachCue(
+      speakCoachCueAndWait(
         `Set complete. ${Math.min(
           targetRepetitions,
           initialRepetitions + summary.repetitions,
-        )} repetitions recorded.`,
-      ).catch(() => undefined);
+        )} repetitions recorded. Continue to your recovery.`,
+        6_000,
+      )
+        .then(() => leaveCompletedCamera())
+        .catch(() => leaveCompletedCamera());
     } catch (caught) {
       setError(apiErrorMessage(caught, 'The summary could not be saved.'));
       setCameraState('PAUSED');
     }
+  }
+
+  finishAndSaveRef.current = finishAndSave;
+
+  function leaveCompletedCamera() {
+    if (completionNavigationStarted.current || !mountedRef.current) return;
+    completionNavigationStarted.current = true;
+    navigation.goBack();
   }
 
   if (!permission.hasPermission) {
@@ -638,6 +675,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
           <Camera
             device={device}
             isActive
+            mirrorMode={cameraPosition === 'front' ? 'on' : 'off'}
             onError={cameraError => {
               if (
                 cameraSwitchingRef.current ||
@@ -679,7 +717,6 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
             {latestFrame?.landmarks?.length ? (
               <PoseSkeletonOverlay
                 landmarks={latestFrame.landmarks}
-                mirrored={cameraPosition === 'front'}
               />
             ) : (
               <View
@@ -829,7 +866,10 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
                 }
               }}
             />
-            <PrimaryButton label="Finish set" onPress={finishAndSave} />
+            <PrimaryButton
+              label="Finish set"
+              onPress={() => finishAndSave().catch(() => undefined)}
+            />
           </View>
           <PrimaryButton
             label="Stop camera and use animation"
@@ -848,7 +888,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       {cameraState === 'COMPLETE' ? (
         <PrimaryButton
           label="Continue workout"
-          onPress={() => navigation.goBack()}
+          onPress={leaveCompletedCamera}
         />
       ) : null}
     </Screen>
