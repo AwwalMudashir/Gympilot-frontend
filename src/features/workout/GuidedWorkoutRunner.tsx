@@ -32,6 +32,7 @@ import type {
   WorkoutSession,
 } from '../../types/workout';
 import { ExerciseDemonstration } from './ExerciseDemonstration';
+import { estimatedWorkoutCalories } from './workoutCalories';
 import {
   createWorkoutCheckpoint,
   restoredWorkoutProgress,
@@ -155,18 +156,30 @@ export function GuidedWorkoutRunner({
     100,
     Math.round((elapsedSeconds / requiredSeconds) * 100),
   );
+  const estimatedCaloriesBurned = useMemo(
+    () =>
+      estimatedWorkoutCalories(workout, progress, {
+        exerciseId: exercise.exercise.id,
+        setNumber,
+        repetitionsInCurrentSet: cameraRepetitions,
+      }),
+    [cameraRepetitions, exercise.exercise.id, progress, setNumber, workout],
+  );
+  const workoutReadyToComplete =
+    phase === 'COOLDOWN' && completionRemaining === 0;
 
   useEffect(() => {
     // Stop counting immediately while complete, save or end is in progress.
     // Timing resumes automatically if the request fails and loading clears.
-    if (paused || loading || cameraTimerPaused) return;
+    if (paused || loading || cameraTimerPaused || workoutReadyToComplete)
+      return;
 
     const timer = setInterval(
       () => setElapsedSeconds(value => value + 1),
       1000,
     );
     return () => clearInterval(timer);
-  }, [cameraTimerPaused, loading, paused]);
+  }, [cameraTimerPaused, loading, paused, workoutReadyToComplete]);
 
   useEffect(() => {
     if (paused || phase === 'ACTIVE' || phase === 'COOLDOWN') return;
@@ -180,9 +193,7 @@ export function GuidedWorkoutRunner({
       if (phase === 'WARM_UP') {
         setPhase('DEMO');
         setPhaseRemaining(
-          isVisionExercise
-            ? VISION_INTRO_SECONDS
-            : DEMONSTRATION_SECONDS,
+          isVisionExercise ? VISION_INTRO_SECONDS : DEMONSTRATION_SECONDS,
         );
       } else if (phase === 'DEMO' && isVisionExercise) {
         // Keep the illustration visible for fifteen seconds before opening
@@ -228,6 +239,8 @@ export function GuidedWorkoutRunner({
       exerciseCode: visionExerciseCode,
       exerciseName: exercise.exercise.name,
       targetRepetitions: exercise.targetRepetitions,
+      plannedSets: exercise.sets,
+      estimatedCalories: exercise.estimatedCalories,
       initialRepetitions: 0,
       elapsedSecondsAtOpen: elapsedSeconds,
       setNumber,
@@ -238,6 +251,8 @@ export function GuidedWorkoutRunner({
     cameraAttemptedKey,
     exercise.exercise.id,
     exercise.exercise.name,
+    exercise.estimatedCalories,
+    exercise.sets,
     exercise.targetRepetitions,
     elapsedSeconds,
     isFocused,
@@ -312,20 +327,18 @@ export function GuidedWorkoutRunner({
     let cancelled = false;
     const cue = `Watch the ${exercise.exercise.name}. ${exercise.exercise.instructions}`;
 
-    speakCoachCueAndWait(cue, VISION_INTRO_SECONDS * 1000).then(
-      available => {
-        if (cancelled) return;
+    speakCoachCueAndWait(cue, VISION_INTRO_SECONDS * 1000).then(available => {
+      if (cancelled) return;
 
-        if (!available) {
-          setVoiceAvailable(false);
-          setVoiceEnabled(false);
-          return;
-        }
+      if (!available) {
+        setVoiceAvailable(false);
+        setVoiceEnabled(false);
+        return;
+      }
 
-        // Keep the demonstration visible for the full 15 seconds. The phase
-        // countdown opens the camera; this promise only tracks voice support.
-      },
-    );
+      // Keep the demonstration visible for the full 15 seconds. The phase
+      // countdown opens the camera; this promise only tracks voice support.
+    });
 
     return () => {
       cancelled = true;
@@ -543,6 +556,8 @@ export function GuidedWorkoutRunner({
       exerciseCode: visionExerciseCode,
       exerciseName: exercise.exercise.name,
       targetRepetitions: exercise.targetRepetitions,
+      plannedSets: exercise.sets,
+      estimatedCalories: exercise.estimatedCalories,
       initialRepetitions: completedRepetitions,
       elapsedSecondsAtOpen: elapsedSeconds,
       setNumber,
@@ -702,9 +717,19 @@ export function GuidedWorkoutRunner({
           </Text>
         </View>
 
-        <Text style={[styles.exerciseCount, { color: colors.muted }]}>
-          Exercise {exerciseIndex + 1}/{workout.exercises.length}
-        </Text>
+        <View style={styles.sessionStats}>
+          <Text style={[styles.exerciseCount, { color: colors.muted }]}>
+            Exercise {exerciseIndex + 1}/{workout.exercises.length}
+          </Text>
+          <View style={styles.calorieProgress}>
+            <AppIcon name="fire" color={colors.primary} size={12} />
+            <Text
+              style={[styles.calorieProgressText, { color: colors.primary }]}
+            >
+              ~{estimatedCaloriesBurned.toFixed(1)} kcal
+            </Text>
+          </View>
+        </View>
       </View>
 
       <View style={[styles.progressTrack, { backgroundColor: colors.border }]}>
@@ -1106,6 +1131,17 @@ const styles = StyleSheet.create({
   },
   timer: { fontFamily: fonts.display, fontSize: 34 },
   exerciseCount: { fontFamily: fonts.body, fontSize: 13, fontWeight: '700' },
+  sessionStats: { alignItems: 'flex-end', gap: 5 },
+  calorieProgress: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 5,
+  },
+  calorieProgressText: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '900',
+  },
   progressTrack: { borderRadius: 8, height: 7, overflow: 'hidden' },
   progressFill: { borderRadius: 8, height: '100%' },
   pausedBanner: {

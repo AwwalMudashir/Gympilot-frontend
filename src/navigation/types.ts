@@ -30,6 +30,8 @@ export type MainStackParamList = {
     exerciseCode: import('../types/vision').VisionExerciseCode;
     exerciseName: string;
     targetRepetitions: number;
+    plannedSets: number;
+    estimatedCalories: number;
     initialRepetitions?: number;
     elapsedSecondsAtOpen: number;
     setNumber: number;

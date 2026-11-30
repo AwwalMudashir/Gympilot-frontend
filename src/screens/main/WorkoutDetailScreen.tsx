@@ -182,7 +182,9 @@ export function WorkoutDetailScreen({ route }: Props) {
     ]);
   }
 
-  function skipInProgressWorkout(elapsedSeconds = session?.elapsedSeconds ?? 0) {
+  function skipInProgressWorkout(
+    elapsedSeconds = session?.elapsedSeconds ?? 0,
+  ) {
     if (!session) return;
 
     Alert.alert(
@@ -240,11 +242,7 @@ export function WorkoutDetailScreen({ route }: Props) {
         onComplete={(results: ExerciseCompletion[], elapsedSeconds: number) =>
           runAction(
             () =>
-              workoutApi.completeSession(
-                session.id,
-                results,
-                elapsedSeconds,
-              ),
+              workoutApi.completeSession(session.id, results, elapsedSeconds),
             'Great work — this session is now in your history.',
           )
         }
@@ -313,7 +311,8 @@ export function WorkoutDetailScreen({ route }: Props) {
             <View style={styles.exerciseMetaItem}>
               <AppIcon name="fire" color={colors.primary} size={13} />
               <Text style={[styles.calorieText, { color: colors.primary }]}>
-                ~{Math.round(item.estimatedCalories)} kcal
+                ~{item.estimatedCalories.toFixed(1)} kcal for {item.sets} x{' '}
+                {item.targetRepetitions} reps
               </Text>
             </View>
           </View>

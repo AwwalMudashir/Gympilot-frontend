@@ -309,7 +309,7 @@ export function IndividualExerciseScreen({ navigation, route }: Props) {
             ~{estimatedCalories}
           </Text>
           <Text style={[styles.metricLabel, { color: colors.muted }]}>
-            kcal
+            kcal for {activeSets} x {activeRepetitions} reps
           </Text>
         </Card>
       </View>

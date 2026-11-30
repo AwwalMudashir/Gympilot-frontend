@@ -23,12 +23,12 @@ import { Screen } from '../../components/Screen';
 import { StatusNotice } from '../../components/StatusNotice';
 import {
   speakCoachCue,
-  speakCoachCueAndWait,
   stopCoachVoice,
 } from '../../features/workout/voiceCoach';
 import { PoseSkeletonOverlay } from '../../features/workout/PoseSkeletonOverlay';
 import { useKeepAwake } from '../../features/workout/useKeepAwake';
 import { formatTimer } from '../../features/workout/workoutTiming';
+import { estimatedCaloriesForRepetitions } from '../../features/workout/workoutCalories';
 import type { MainStackParamList } from '../../navigation/types';
 import { apiErrorMessage } from '../../services/http';
 import { visionApi, visionErrorMessage } from '../../services/visionApi';
@@ -74,6 +74,13 @@ function formFlagLabel(flag: string) {
   if (flag === 'INCOMPLETE_RANGE') return 'Complete the full curl';
   if (flag === 'ELBOW_DRIFT') return 'Keep your elbow by your side';
   return flag.replaceAll('_', ' ').toLowerCase();
+}
+
+function visionScoreMessage(score: number) {
+  if (score >= 90) return 'Excellent control and range of motion.';
+  if (score >= 75) return 'Strong set with a few details to refine.';
+  if (score >= 60) return 'Good effort. Review the feedback before continuing.';
+  return 'Slow the movement down and focus on the form feedback.';
 }
 
 export function WorkoutCameraScreen({ navigation, route }: Props) {
@@ -133,10 +140,7 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const autoFinishStarted = useRef(false);
   const completionNavigationStarted = useRef(false);
   const finishAndSaveRef = useRef<
-    (
-      frameResult?: VisionFrameResult,
-      automatic?: boolean,
-    ) => Promise<void>
+    (frameResult?: VisionFrameResult, automatic?: boolean) => Promise<void>
   >(async () => undefined);
 
   const {
@@ -145,6 +149,8 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     exerciseCode,
     exerciseName,
     targetRepetitions,
+    plannedSets,
+    estimatedCalories,
     initialRepetitions = 0,
     setNumber,
     resultKey,
@@ -193,25 +199,20 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
     permission.requestPermission().catch(() => undefined);
   }, [permission]);
 
-  useEffect(
-    () => {
-      mountedRef.current = true;
+  useEffect(() => {
+    mountedRef.current = true;
 
-      return () => {
-        mountedRef.current = false;
-        frameCaptureEnabled.current = false;
-        cameraInitializedRef.current = false;
-        stopCoachVoice().catch(() => undefined);
-        const sessionId = analysisSessionRef.current;
-        if (sessionId && !analysisFinishedRef.current) {
-          visionApi
-            .cancelSession(exerciseCode, sessionId)
-            .catch(() => undefined);
-        }
-      };
-    },
-    [exerciseCode],
-  );
+    return () => {
+      mountedRef.current = false;
+      frameCaptureEnabled.current = false;
+      cameraInitializedRef.current = false;
+      stopCoachVoice().catch(() => undefined);
+      const sessionId = analysisSessionRef.current;
+      if (sessionId && !analysisFinishedRef.current) {
+        visionApi.cancelSession(exerciseCode, sessionId).catch(() => undefined);
+      }
+    };
+  }, [exerciseCode]);
 
   const waitForPhotoCapture = useCallback(async () => {
     const deadline = Date.now() + 3_000;
@@ -627,15 +628,14 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
       setSavedSummary(summary);
       setPendingSummary(undefined);
       setCameraState('COMPLETE');
-      speakCoachCueAndWait(
+      speakCoachCue(
         `Set complete. ${Math.min(
           targetRepetitions,
           initialRepetitions + summary.repetitions,
-        )} repetitions recorded. Continue to your recovery.`,
-        6_000,
-      )
-        .then(() => leaveCompletedCamera())
-        .catch(() => leaveCompletedCamera());
+        )} repetitions recorded. Your form score is ${Math.round(
+          summary.score,
+        )} percent. Review your result, then continue when ready.`,
+      ).catch(() => undefined);
     } catch (caught) {
       setError(apiErrorMessage(caught, 'The summary could not be saved.'));
       setCameraState('PAUSED');
@@ -720,6 +720,11 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
   const calibrated =
     latestFrame?.calibrated ?? latestFrame?.pose_detected ?? false;
   const formFlags = savedSummary?.form_flags ?? latestFrame?.form_flags ?? [];
+  const estimatedCaloriesBurned = estimatedCaloriesForRepetitions(
+    estimatedCalories,
+    plannedSets * targetRepetitions,
+    Math.max(0, setNumber - 1) * targetRepetitions + repetitions,
+  );
 
   return (
     <Screen scroll>
@@ -807,20 +812,39 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
         ) : (
           <View style={styles.completePanel}>
             <AppIcon name="circleCheck" color={colors.accent} size={72} />
-            <Text style={styles.completeTitle}>Set captured</Text>
+            <Text style={styles.completeTitle}>Set complete</Text>
             <Text style={styles.completeScore}>
-              {savedSummary?.score.toFixed(0)}%
+              {Math.round(savedSummary?.score ?? 0)}%
             </Text>
             <Text style={styles.completeCaption}>FORM SCORE</Text>
+            <Text style={styles.completeMessage}>
+              {visionScoreMessage(savedSummary?.score ?? 0)}
+            </Text>
+            <View style={styles.completeStats}>
+              <Text style={styles.completeStat}>
+                {repetitions}/{targetRepetitions} reps
+              </Text>
+              <Text style={styles.completeStat}>
+                {savedSummary?.average_tempo_seconds
+                  ? `${savedSummary.average_tempo_seconds.toFixed(1)}s tempo`
+                  : 'Tempo unavailable'}
+              </Text>
+              <Text style={styles.completeStat}>
+                ~{estimatedCaloriesBurned.toFixed(1)} kcal
+              </Text>
+            </View>
+            <Text style={styles.completeFeedback}>
+              {formFlags.length
+                ? formFlags.map(formFlagLabel).join(' Â· ')
+                : 'No recurring form issues detected.'}
+            </Text>
           </View>
         )}
 
         {cameraState !== 'COMPLETE' ? (
           <>
             {latestFrame?.landmarks?.length ? (
-              <PoseSkeletonOverlay
-                landmarks={latestFrame.landmarks}
-              />
+              <PoseSkeletonOverlay landmarks={latestFrame.landmarks} />
             ) : (
               <View
                 style={[
@@ -901,6 +925,16 @@ export function WorkoutCameraScreen({ navigation, route }: Props) {
               : 'Live'}
           </Text>
         </View>
+      </View>
+
+      <View
+        style={[styles.liveCalories, { backgroundColor: colors.primarySoft }]}
+      >
+        <AppIcon name="fire" color={colors.primary} size={15} />
+        <Text style={[styles.liveCaloriesText, { color: colors.primary }]}>
+          ~{estimatedCaloriesBurned.toFixed(1)} kcal from {repetitions}{' '}
+          completed {repetitions === 1 ? 'rep' : 'reps'}
+        </Text>
       </View>
 
       <View style={[styles.feedback, { backgroundColor: colors.primarySoft }]}>
@@ -1132,6 +1166,19 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   metricsRow: { flexDirection: 'row', gap: 8 },
+  liveCalories: {
+    alignItems: 'center',
+    borderRadius: 14,
+    flexDirection: 'row',
+    gap: 8,
+    paddingHorizontal: 13,
+    paddingVertical: 11,
+  },
+  liveCaloriesText: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    fontWeight: '900',
+  },
   metric: {
     borderRadius: 14,
     flex: 1,
@@ -1199,7 +1246,12 @@ const styles = StyleSheet.create({
     lineHeight: 23,
     textAlign: 'center',
   },
-  completePanel: { alignItems: 'center', flex: 1, justifyContent: 'center' },
+  completePanel: {
+    alignItems: 'center',
+    flex: 1,
+    justifyContent: 'center',
+    padding: 20,
+  },
   completeTitle: {
     color: '#FFFFFF',
     fontFamily: fonts.displaySemibold,
@@ -1209,8 +1261,8 @@ const styles = StyleSheet.create({
   completeScore: {
     color: '#C9F26B',
     fontFamily: fonts.display,
-    fontSize: 55,
-    marginTop: 12,
+    fontSize: 50,
+    marginTop: 8,
   },
   completeCaption: {
     color: '#CBD6CE',
@@ -1218,5 +1270,38 @@ const styles = StyleSheet.create({
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.2,
+  },
+  completeMessage: {
+    color: '#FFFFFF',
+    fontFamily: fonts.body,
+    fontSize: 13,
+    lineHeight: 18,
+    marginTop: 9,
+    textAlign: 'center',
+  },
+  completeStats: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 7,
+    justifyContent: 'center',
+    marginTop: 13,
+  },
+  completeStat: {
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 99,
+    color: '#E8EFEA',
+    fontFamily: fonts.body,
+    fontSize: 10,
+    fontWeight: '800',
+    paddingHorizontal: 9,
+    paddingVertical: 6,
+  },
+  completeFeedback: {
+    color: '#CBD6CE',
+    fontFamily: fonts.body,
+    fontSize: 11,
+    lineHeight: 16,
+    marginTop: 12,
+    textAlign: 'center',
   },
 });

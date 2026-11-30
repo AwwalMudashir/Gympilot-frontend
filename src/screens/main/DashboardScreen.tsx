@@ -303,6 +303,10 @@ export function DashboardScreen() {
               }
             />
           ) : null}
+          <Text style={[styles.section, { color: colors.text }]}>Wellness</Text>
+          <WellnessDashboardCard
+            onPress={() => navigation.navigate('Wellness')}
+          />
           <Text style={[styles.section, { color: colors.text }]}>
             Your coach
           </Text>
@@ -541,6 +545,69 @@ function Metric({
   );
 }
 
+function WellnessDashboardCard({ onPress }: { onPress: () => void }) {
+  const { colors } = useTheme();
+
+  return (
+    <Pressable
+      accessibilityLabel="Log today's wellness"
+      accessibilityRole="button"
+      onPress={onPress}
+    >
+      <Card style={{ backgroundColor: colors.surfaceRaised }}>
+        <View style={styles.wellnessTopRow}>
+          <View
+            style={[
+              styles.wellnessMainIcon,
+              { backgroundColor: colors.primarySoft },
+            ]}
+          >
+            <AppIcon color={colors.primary} name="sun" size={21} />
+          </View>
+
+          <View style={styles.wellnessCopy}>
+            <Text style={[styles.wellnessTitle, { color: colors.text }]}>
+              Log today&apos;s wellness
+            </Text>
+            <Text style={[styles.wellnessBody, { color: colors.muted }]}>
+              Track sleep, water and meals without visiting workout history.
+            </Text>
+          </View>
+
+          <AppIcon color={colors.primary} name="chevron" size={15} />
+        </View>
+
+        <View style={styles.wellnessCategories}>
+          <WellnessCategory icon="moon" label="Sleep" />
+          <WellnessCategory icon="water" label="Hydration" />
+          <WellnessCategory icon="fire" label="Nutrition" />
+        </View>
+      </Card>
+    </Pressable>
+  );
+}
+
+function WellnessCategory({
+  icon,
+  label,
+}: {
+  icon: 'moon' | 'water' | 'fire';
+  label: string;
+}) {
+  const { colors } = useTheme();
+
+  return (
+    <View
+      style={[styles.wellnessCategory, { backgroundColor: colors.primarySoft }]}
+    >
+      <AppIcon color={colors.primary} name={icon} size={13} />
+      <Text style={[styles.wellnessCategoryText, { color: colors.primary }]}>
+        {label}
+      </Text>
+    </View>
+  );
+}
+
 function formatGoal(goal: Profile['fitnessGoal']) {
   return goal
     .toLowerCase()
@@ -669,6 +736,48 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 19,
     marginTop: 7,
+  },
+  wellnessTopRow: {
+    alignItems: 'center',
+    flexDirection: 'row',
+    gap: 12,
+  },
+  wellnessMainIcon: {
+    alignItems: 'center',
+    borderRadius: 16,
+    height: 48,
+    justifyContent: 'center',
+    width: 48,
+  },
+  wellnessCopy: { flex: 1, minWidth: 0 },
+  wellnessTitle: {
+    fontFamily: fonts.displaySemibold,
+    fontSize: 21,
+  },
+  wellnessBody: {
+    fontFamily: fonts.body,
+    fontSize: 12,
+    lineHeight: 17,
+    marginTop: 3,
+  },
+  wellnessCategories: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginTop: 17,
+  },
+  wellnessCategory: {
+    alignItems: 'center',
+    borderRadius: 99,
+    flexDirection: 'row',
+    gap: 6,
+    paddingHorizontal: 11,
+    paddingVertical: 8,
+  },
+  wellnessCategoryText: {
+    fontFamily: fonts.body,
+    fontSize: 11,
+    fontWeight: '800',
   },
   grid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 },
   metric: { minHeight: 132, width: '48%' },
