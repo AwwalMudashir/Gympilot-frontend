@@ -129,7 +129,7 @@ export function VerifyEmailScreen({ navigation, route }: Props) {
   }
 
   return (
-    <Screen>
+    <Screen scroll>
       <Text style={[styles.eyebrow, { color: colors.primary }]}>
         ONE LAST STEP
       </Text>

@@ -12,6 +12,10 @@ import { StateView } from '../../components/StateView';
 import { StatusNotice } from '../../components/StatusNotice';
 import { DetailedWorkoutAnalytics } from '../../components/WorkoutAnalyticsView';
 import { equipmentGroups } from '../../config/trainingOptions';
+import {
+  normalizeProfileTime,
+  validateProfileForm,
+} from '../../features/profileForm';
 import { apiErrorMessage } from '../../services/http';
 import { profileApi } from '../../services/profileApi';
 import { workoutApi } from '../../services/workoutApi';
@@ -107,8 +111,12 @@ export function ProfileScreen() {
       setWeight(String(value.weightKg));
       setDuration(String(value.workoutDurationMinutes));
       setWaterTarget(String(value.dailyWaterTargetMl ?? 2000));
-      setPreferredBedtime(value.preferredBedtime ?? '22:30');
-      setPreferredWakeTime(value.preferredWakeTime ?? '06:30');
+      setPreferredBedtime(
+        normalizeProfileTime(value.preferredBedtime, '22:30'),
+      );
+      setPreferredWakeTime(
+        normalizeProfileTime(value.preferredWakeTime, '06:30'),
+      );
       setSleepTarget(String(value.sleepTargetMinutes ?? 480));
       setLocation(value.preferredWorkoutLocation);
       setGoal(value.fitnessGoal);
@@ -174,31 +182,18 @@ export function ProfileScreen() {
     const durationValue = Number(duration);
     const waterTargetValue = Number(waterTarget);
     const sleepTargetValue = Number(sleepTarget);
-    const validTime = /^([01]\d|2[0-3]):[0-5]\d$/;
-    let validationMessage: string | undefined;
-
-    if (trainingDays.length === 0) {
-      validationMessage = 'Choose at least one training day.';
-    } else if (
-      ageValue < 13 ||
-      ageValue > 120 ||
-      heightValue < 80 ||
-      heightValue > 250 ||
-      weightValue < 25 ||
-      weightValue > 400 ||
-      durationValue < 10 ||
-      durationValue > 300 ||
-      waterTargetValue < 250 ||
-      waterTargetValue > 10000 ||
-      sleepTargetValue < 180 ||
-      sleepTargetValue > 900 ||
-      !validTime.test(preferredBedtime) ||
-      !validTime.test(preferredWakeTime) ||
-      !location.trim()
-    ) {
-      validationMessage =
-        'Check your measurements, session duration, recovery targets and 24-hour sleep times.';
-    }
+    const validationMessage = validateProfileForm({
+      age: ageValue,
+      heightCm: heightValue,
+      weightKg: weightValue,
+      workoutDurationMinutes: durationValue,
+      dailyWaterTargetMl: waterTargetValue,
+      sleepTargetMinutes: sleepTargetValue,
+      preferredBedtime,
+      preferredWakeTime,
+      preferredWorkoutLocation: location,
+      trainingDayCount: trainingDays.length,
+    });
 
     if (validationMessage) {
       setError(validationMessage);

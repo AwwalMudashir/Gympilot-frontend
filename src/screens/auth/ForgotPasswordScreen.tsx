@@ -40,7 +40,7 @@ export function ForgotPasswordScreen({ navigation }: Props) {
     }
   }
   return (
-    <Screen>
+    <Screen scroll>
       <Text style={[styles.eyebrow, { color: colors.primary }]}>
         ACCOUNT RECOVERY
       </Text>
